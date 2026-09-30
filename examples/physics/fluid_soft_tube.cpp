@@ -436,9 +436,9 @@ int main(int argc, char **argv)
     defaults.width       = 1280u;
     defaults.height      = 720u;
     defaults.showStats   = true;
-    defaults.vSync       = false;
+    defaults.vSync       = true;
     auto viewerDesc = cressim::neo::examples::helpers::makeViewerDesc(options.common, defaults);
-    viewerDesc.useFixedTimestep      = true;
+    viewerDesc.useFixedTimestep      = false;
     viewerDesc.enableDebugParticles = options.debugParticles;
     if (!viewer.initialize(viewerDesc, config))
     {
