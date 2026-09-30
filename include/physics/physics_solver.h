@@ -107,7 +107,8 @@ struct FluidSolverSettings
     float maxUnderDensityRatio =
         0.0f;               ///< Threshold below rest density for allowing negative pressure.
     bool enabled = true; ///< Whether fluid particles are allowed to move and solve.
-    float reserved2 = 0.0f; ///< Reserved padding.
+    float maxPositionCorrection =
+        0.0f; ///< Maximum accumulated PBF position correction per substep; zero disables the clamp.
     float reserved3 = 0.0f; ///< Reserved padding.
 };
 

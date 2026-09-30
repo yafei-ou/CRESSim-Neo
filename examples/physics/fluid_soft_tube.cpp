@@ -58,6 +58,7 @@ constexpr float kTubeEdgeCompliance     = 0.0006f;
 constexpr float kTubeVolumeCompliance   = 0.0002f;
 constexpr float kFluidParticleRadius    = 0.06f;
 constexpr float kFluidParticleSpacing   = 0.12f;
+constexpr float kBloodVelocityDamping   = 8.0f;
 constexpr Diligent::float3 kFluidSize{1.80f, 0.36f, 0.36f};
 constexpr float kFluidCenterLocalX = -1.8f;
 constexpr float kFluidCenterLocalY = 0.0f;
@@ -360,7 +361,7 @@ bool authorBlood(cressim::neo::engine::World &world)
     fluid.material.contact.friction                = 0.025f;
     fluid.material.contact.staticFriction          = 0.035f;
     fluid.material.contact.restitution             = 0.0f;
-    fluid.material.contact.damping                 = 0.45f;
+    fluid.material.contact.damping                 = kBloodVelocityDamping;
     fluid.material.viscosity                       = 1.25f;
     fluid.material.cohesion                        = 0.10f;
     fluid.material.gravityScale                    = 1.0f;
@@ -422,7 +423,11 @@ int main(int argc, char **argv)
 
     auto config = cressim::neo::examples::helpers::makeRuntimeConfig(options.common);
     config.physicsDesc.fluid.enabled                = false;
+    config.physicsDesc.fluid.constraintRelaxation   = 0.30f;
+    config.physicsDesc.fluid.positionRelaxation     = 2.0f;
     config.physicsDesc.fluid.boundaryDensityScale   = 0.01f;
+    config.physicsDesc.fluid.boundaryDeltaScale     = 0.03f;
+    config.physicsDesc.fluid.maxPositionCorrection  = 0.006f;
     config.physicsDesc.substeps                     = 4u;
     config.physicsDesc.defaultIterations            = 6u;
     config.physicsDesc.fluidIterations              = 6u;

@@ -50,5 +50,6 @@ cbuffer PhysicsSolverConfigBuffer
 #define kFluidBoundaryDeltaScale g_FluidSolverConfig0.w
 #define kFluidMaxUnderDensityRatio g_FluidSolverConfig1.x
 #define kFluidSimulationEnabled g_FluidSolverConfig1.y
+#define kFluidMaxPositionCorrection g_FluidSolverConfig1.z
 
 #endif // CRESSIM_NEO_PHYSICS_SOLVER_CONFIG_HLSLI

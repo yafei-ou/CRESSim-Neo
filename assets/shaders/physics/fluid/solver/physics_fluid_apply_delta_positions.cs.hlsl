@@ -123,7 +123,14 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         }
     }
 
-    const float3 accumulatedDelta = previousAccumulatedDelta + delta;
+    float3 accumulatedDelta = previousAccumulatedDelta + delta;
+    const float maxCorrection = max(kFluidMaxPositionCorrection, 0.0);
+    const float correctionLengthSq = dot(accumulatedDelta, accumulatedDelta);
+    if (maxCorrection > kEpsilon &&
+        correctionLengthSq > maxCorrection * maxCorrection)
+    {
+        accumulatedDelta *= maxCorrection * rsqrt(correctionLengthSq);
+    }
     CRESSIM_SB_STORE(g_FluidIterationDelta, particleIndex,
                      float4(accumulatedDelta, 0.0));
 }

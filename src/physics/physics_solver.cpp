@@ -125,7 +125,7 @@ GpuPhysicsSolverConfig makeSolverConfig(const PhysicsSolverDesc &desc)
     config.fluid0   = {desc.fluid.constraintRelaxation, desc.fluid.positionRelaxation,
                        desc.fluid.boundaryDensityScale, desc.fluid.boundaryDeltaScale};
     config.fluid1   = {desc.fluid.maxUnderDensityRatio, desc.fluid.enabled ? 1.0f : 0.0f,
-                       desc.fluid.reserved2,
+                       std::max(desc.fluid.maxPositionCorrection, 0.0f),
                        desc.fluid.reserved3};
     return config;
 }
