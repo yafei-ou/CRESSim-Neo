@@ -190,12 +190,6 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                     const float distanceSq = dot(separation, separation);
                     const float distance = sqrt(max(distanceSq, 0.0));
                     const float3 faceNormal = faceNormalRaw * rsqrt(faceNormalLengthSq);
-                    const float3 contactNormal =
-                        distance > 1.0e-6
-                            ? separation / distance
-                            : (dot(fluidPosition - stateA.xyz, faceNormal) >= 0.0
-                                   ? faceNormal
-                                   : -faceNormal);
 
                     if (distanceSq >= fluidRadius * fluidRadius)
                     {
@@ -208,7 +202,10 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                         continue;
                     }
 
-                    bestNormal = contactNormal;
+                    // Surface triangles are wound away from the tetrahedral material. Always
+                    // correct in that direction. Using the particle-to-surface direction here
+                    // pushes a particle farther through the wall after it crosses the face.
+                    bestNormal = faceNormal;
                     bestPenetration = penetration;
                     bestWeights = weights;
                     bestTriangle = surfaceTriangle;
