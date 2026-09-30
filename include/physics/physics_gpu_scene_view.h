@@ -206,6 +206,10 @@ struct PhysicsGpuSoftSceneView
         nullptr; ///< GPU buffer of interpolated surface render vertex normals.
     Diligent::IBuffer *worldAabbsBuffer =
         nullptr;                               ///< GPU buffer of world-space AABBs for soft bodies.
+    Diligent::IBuffer *fluidSurfaceTrianglesBuffer =
+        nullptr; ///< GPU buffer of deforming surface triangle particle indices.
+    Diligent::IBuffer *fluidSurfaceBodyParamsBuffer =
+        nullptr; ///< Per-soft-body surface-collision enabled flag and reaction scale.
     std::uint32_t softBodyCount           = 0; ///< Total soft bodies in the scene.
     std::uint32_t edgeCount               = 0; ///< Number of deformable edge constraints.
     std::uint32_t bendCount               = 0; ///< Number of deformable bending constraints.
@@ -216,6 +220,8 @@ struct PhysicsGpuSoftSceneView
     std::uint32_t suturingPairCount       = 0; ///< Number of active suturing interaction pairs.
     std::uint32_t suturingPathHeaderCount = 0; ///< Number of active suturing path headers.
     std::uint32_t suturingPathNodeCount   = 0; ///< Number of generated suturing path nodes.
+    std::uint32_t fluidSurfaceTriangleCount =
+        0; ///< Number of triangles available to experimental fluid-surface collision.
     std::uint64_t bindingGeneration = 0; ///< Revision counter for soft scene buffer allocations.
 };
 

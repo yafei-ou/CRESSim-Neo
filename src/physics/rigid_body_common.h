@@ -276,8 +276,8 @@ struct GpuParticleDispatchConstants
     std::uint32_t suturingParticleCount              = 0;
     std::uint32_t maxSuturingCandidatesPerParticle   = 0;
     std::uint32_t maxSuturingNodesPerPath            = 0;
-    std::uint32_t reserved0                          = 0;
-    std::uint32_t reserved1                          = 0;
+    std::uint32_t fluidSurfaceTriangleCount          = 0;
+    float fluidSurfaceGridCellSize                   = 0.0f;
     Diligent::float4 gravity{0.0f, -9.81f, 0.0f, 0.0f};
 };
 

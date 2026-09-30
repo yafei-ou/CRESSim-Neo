@@ -25,8 +25,8 @@ cbuffer PhysicsParticleDispatchConstantsBuffer
     uint suturingParticleCount;
     uint maxSuturingCandidatesPerParticle;
     uint maxSuturingNodesPerPath;
-    uint reserved0;
-    uint reserved1;
+    uint fluidSurfaceTriangleCount;
+    float fluidSurfaceGridCellSize;
     float4 gravity;
 };
 

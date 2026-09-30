@@ -157,6 +157,7 @@ public:
         Diligent::RefCntAutoPtr<Diligent::IBuffer> softBodyRenderPositionsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> softBodyRenderNormalsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> softBodyWorldAabbsBuffer;
+        Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidSurfaceBodyParamsBuffer;
     };
 
     struct PersistentSuturingBuffers
@@ -191,6 +192,11 @@ public:
         Diligent::RefCntAutoPtr<Diligent::IBuffer> particleBroadPhaseKeysBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> particleBroadPhaseKeysScratchBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> particleCellRangesBuffer;
+        Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidSurfaceGridBucketCountsBuffer;
+        Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidSurfaceGridBucketOffsetsBuffer;
+        Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidSurfaceGridBucketWriteCountsBuffer;
+        Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidSurfaceGridTriangleIndicesBuffer;
+        Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidSoftSurfaceSampleRefsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> softRadixBitFlagsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> softRadixBitOffsetsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> softRadixMetaBuffer;
@@ -499,6 +505,7 @@ private:
     bool uploadSoftTopology(
         Diligent::IDeviceContext *computeContext, std::uint32_t particleCount,
         const SoftRenderDataHost &softRenderData,
+        const std::vector<SoftBodyState> &softBodies,
         const std::vector<DeformableDistanceConstraint> &distanceConstraints,
         const std::vector<DeformableBendConstraint> &bendConstraints,
         const std::vector<DeformableVolumeConstraint> &volumeConstraints,
@@ -576,6 +583,7 @@ private:
     std::uint32_t mSuturingParticleCount                               = 0;
     std::uint32_t mSuturingPathHeaderCount                             = 0;
     std::uint32_t mSuturingPathNodeCount                               = 0;
+    std::uint32_t mFluidSurfaceTriangleCount                           = 0;
     std::uint32_t mCurveRenderCount                                    = 0;
     std::uint32_t mRigidParticleAttachmentCount                        = 0;
     std::uint32_t mStrandRigidAttachmentCount                          = 0;

@@ -149,8 +149,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         ComputeFluidBoundaryDeltaFromCandidates(particleIndex, selfPosition, smoothingRadius,
                                                 selfConstraint);
 
-    const float3 packedDelta =
-        deltaPosition * kFluidSolveCoefficient + boundaryDelta;
+    const float3 packedDelta = deltaPosition * kFluidSolveCoefficient + boundaryDelta;
 
     CRESSIM_SB_STORE(g_FluidDeltaPositions, particleIndex,
                      float4(packedDelta, interactionWeight));

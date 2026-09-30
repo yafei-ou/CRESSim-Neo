@@ -173,6 +173,12 @@ struct SoftBodyComponent
         0.0f; ///< Extended Position Based Dynamics (XPBD) edge constraint compliance.
     float volumeCompliance       = 0.001f;      ///< XPBD volume conservation constraint compliance.
     bool selfCollisionEnabled    = false;       ///< Enable internal self-collision handling.
+    bool fluidSurfaceCollisionEnabled =
+        false; ///< Experimental fluid-sphere versus deforming surface-triangle collision.
+    float fluidReactionScale =
+        0.0f; ///< Fraction [0, 1] of fluid contact correction transferred to the soft body.
+    float fluidPressureReactionScale =
+        0.0f; ///< Fluid-pressure reaction strength (0 disables, 1 is the baseline response).
     bool supportsSuturing        = false;       ///< Enable surgical thread suturing insertion.
     std::uint32_t collisionLayer = 1u;          ///< Collision bitmask layer.
     std::uint32_t collisionMask  = 0xffffffffu; ///< Collision bitmask filter.

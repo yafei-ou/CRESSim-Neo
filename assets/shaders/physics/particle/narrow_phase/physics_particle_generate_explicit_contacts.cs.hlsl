@@ -10,6 +10,7 @@ CRESSIM_STRUCTURED_BUFFER(uint4, g_SuturingNeighborLinks);
 CRESSIM_STRUCTURED_BUFFER(uint, g_ParticleOwningSoftBodyIndices);
 CRESSIM_STRUCTURED_BUFFER(uint, g_ParticleMaterialIndices);
 CRESSIM_STRUCTURED_BUFFER(float4, g_ParticleContactMaterials);
+CRESSIM_STRUCTURED_BUFFER(float4, g_FluidSurfaceBodyParams);
 CRESSIM_STRUCTURED_BUFFER(GpuParticleCandidatePair, g_ParticleCandidatePairs);
 CRESSIM_STRUCTURED_BUFFER(GpuParticleNeighborMeta, g_ParticleNeighborMeta);
 CRESSIM_STRUCTURED_BUFFER(GpuSuturingInsertionStateStorage, g_SuturingInsertionStates);
@@ -145,6 +146,17 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
 
     const uint kindA = CRESSIM_SB_LOAD(g_ParticleKinds, particleA);
     const uint kindB = CRESSIM_SB_LOAD(g_ParticleKinds, particleB);
+    const uint fluidSurfaceBody =
+        kindA == kParticleKindFluid ? owningSoftBodyB
+                                    : (kindB == kParticleKindFluid ? owningSoftBodyA
+                                                                  : kInvalidSuturingIndex);
+    if (fluidSurfaceBody != kInvalidSuturingIndex &&
+        CRESSIM_SB_LOAD(g_FluidSurfaceBodyParams, fluidSurfaceBody).x > 0.5)
+    {
+        CRESSIM_SB_STORE(g_ParticleContacts, pairIndex, outContact);
+        CRESSIM_SB_STORE(g_ContactActiveFlags, pairIndex, 0u);
+        return;
+    }
     const uint materialIndexA = CRESSIM_SB_LOAD(g_ParticleMaterialIndices, particleA);
     const uint materialIndexB = CRESSIM_SB_LOAD(g_ParticleMaterialIndices, particleB);
     outContact.material.xyz = CombineContactMaterial(

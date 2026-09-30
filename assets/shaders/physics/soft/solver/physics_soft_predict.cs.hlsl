@@ -1,6 +1,7 @@
 #include "physics_particle_dispatch_constants.hlsli"
 #include "physics_base.hlsli"
 #include "physics_particle_types.hlsli"
+#include "physics_solver_config.hlsli"
 
 CRESSIM_RW_STRUCTURED_BUFFER(float4, g_ParticlePositionsInvMass);
 CRESSIM_RW_STRUCTURED_BUFFER(float4, g_ParticlePreviousPositions);
@@ -35,6 +36,12 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     float gravityScale = 1.0;
     if (CRESSIM_SB_LOAD(g_ParticleKinds, idx) == kParticleKindFluid)
     {
+        if (kFluidSimulationEnabled < 0.5)
+        {
+            CRESSIM_SB_STORE(g_ParticleVelocities, idx, float4(0.0, 0.0, 0.0, 0.0));
+            CRESSIM_SB_STORE(g_ParticlePositionsInvMass, idx, positionInvMass);
+            return;
+        }
         const uint fluidMaterialIndex = CRESSIM_SB_LOAD(g_FluidMaterialIndices, idx);
         gravityScale =
             CRESSIM_SB_LOAD(g_FluidMaterials, fluidMaterialIndex).gravityScale;

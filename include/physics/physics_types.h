@@ -453,6 +453,12 @@ struct SoftBodyState
     float volumeCompliance = 0.0f;     ///< Tetrahedral hydrostatic volume constraint compliance.
     bool selfCollisionEnabled =
         false; ///< Whether particles of this soft body collide with one another.
+    bool fluidSurfaceCollisionEnabled =
+        false; ///< Experimental fluid-sphere versus deforming boundary-triangle collision.
+    float fluidReactionScale =
+        0.0f; ///< Fraction [0, 1] of fluid contact correction transferred to this body.
+    float fluidPressureReactionScale =
+        0.0f; ///< Fluid-pressure reaction strength (0 disables, 1 is the baseline response).
     std::uint32_t contactMaterialIndex = 0u;     ///< Index into contact material table.
     std::uint32_t particleOffset       = 0u;     ///< Start offset in global particle buffer.
     std::uint32_t particleCount        = 0u;     ///< Number of particles in this soft body.

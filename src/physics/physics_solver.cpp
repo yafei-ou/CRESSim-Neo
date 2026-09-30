@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <memory>
 
 namespace cressim::neo::physics
@@ -123,7 +124,8 @@ GpuPhysicsSolverConfig makeSolverConfig(const PhysicsSolverDesc &desc)
                        desc.soft.reserved6};
     config.fluid0   = {desc.fluid.constraintRelaxation, desc.fluid.positionRelaxation,
                        desc.fluid.boundaryDensityScale, desc.fluid.boundaryDeltaScale};
-    config.fluid1   = {desc.fluid.maxUnderDensityRatio, desc.fluid.reserved1, desc.fluid.reserved2,
+    config.fluid1   = {desc.fluid.maxUnderDensityRatio, desc.fluid.enabled ? 1.0f : 0.0f,
+                       desc.fluid.reserved2,
                        desc.fluid.reserved3};
     return config;
 }
@@ -255,7 +257,6 @@ bool PhysicsSolver::syncWorldState(PhysicsWorld &world)
         static_cast<std::uint32_t>(curveRenderData.descriptors.size());
     const std::uint32_t softBodyBoundsChunkCount = world.softBodyBoundsChunkCount();
     const std::uint32_t suturingParticleCount    = world.suturingParticleCount();
-    const float particleGridCellSize             = world.particleGridCellSize();
     std::array<std::uint32_t, 2> sharedQueueFamilyIndices{};
     const std::uint32_t sharedQueueFamilyIndexCount = buildUniqueQueueFamilyIndices(
         computeBackend.computeContext, graphicsBackend.graphicsContext, sharedQueueFamilyIndices);
@@ -392,12 +393,38 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
     const std::uint32_t softBodyBoundsChunkCount = world.softBodyBoundsChunkCount();
     const std::uint32_t suturingParticleCount    = world.suturingParticleCount();
     const float particleGridCellSize             = world.particleGridCellSize();
+    const bool hasEnabledFluidSurface =
+        std::any_of(world.softBodySnapshot().begin(), world.softBodySnapshot().end(),
+                    [](const SoftBodyState &body)
+                    { return body.fluidSurfaceCollisionEnabled; });
+    const bool hasFluidContactReaction =
+        std::any_of(world.softBodySnapshot().begin(), world.softBodySnapshot().end(),
+                    [](const SoftBodyState &body)
+                    {
+                        return body.fluidSurfaceCollisionEnabled &&
+                               body.fluidReactionScale > 0.0f;
+                    });
+    const bool hasFluidPressureReaction =
+        std::any_of(world.softBodySnapshot().begin(), world.softBodySnapshot().end(),
+                    [](const SoftBodyState &body)
+                    {
+                        return body.fluidSurfaceCollisionEnabled &&
+                               body.fluidPressureReactionScale > 0.0f;
+                    });
+    const bool hasFluidVorticity =
+        std::any_of(world.fluidSnapshot().begin(), world.fluidSnapshot().end(),
+                    [](const FluidState &fluid)
+                    { return fluid.material.vorticityConfinement > 0.0f; });
+    const float fluidSurfaceGridCellSize =
+        std::max(particleGridCellSize + world.maxFluidSurfaceTriangleEdgeLength(), 1.0e-4f);
 
     const std::uint32_t substeps = std::max<std::uint32_t>(mImpl->mDesc.substeps, 1u);
     const std::uint32_t defaultIterations =
         std::max<std::uint32_t>(mImpl->mDesc.defaultIterations, 1u);
     const std::uint32_t fluidIterations =
         resolveIterations(mImpl->mDesc.fluidIterations, defaultIterations);
+    const std::uint32_t fluidSurfaceCollisionIterations =
+        std::min(mImpl->mDesc.fluidSurfaceCollisionIterations, fluidIterations);
     const std::uint32_t softInternalIterations =
         resolveIterations(mImpl->mDesc.softInternalIterations, defaultIterations);
     const std::uint32_t softContactIterations =
@@ -420,6 +447,7 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
 
     for (std::uint32_t substep = 0; substep < substeps; ++substep)
     {
+        const bool finalSubstep = substep + 1u == substeps;
         GpuRigidDispatchConstants constants{};
         constants.gravity = {mImpl->mDesc.gravity.x, mImpl->mDesc.gravity.y, mImpl->mDesc.gravity.z,
                              0.0f};
@@ -457,10 +485,16 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
         particleConstants.suturingParticleCount   = suturingParticleCount;
         particleConstants.maxSuturingCandidatesPerParticle = kMaxSuturingCandidatesPerParticle;
         particleConstants.maxSuturingNodesPerPath          = world.maxSuturingNodesPerPath();
+        particleConstants.fluidSurfaceTriangleCount =
+            hasEnabledFluidSurface ? softRenderTriangleCount : 0u;
+        particleConstants.fluidSurfaceGridCellSize = fluidSurfaceGridCellSize;
 
         const bool hasParticleNeighborWork = particleCount > 0u;
-        const bool hasFluidWork            = fluidCount > 0u && particleCount > 0u;
+        const bool hasFluidParticles       = fluidCount > 0u && particleCount > 0u;
+        const bool hasFluidWork = mImpl->mDesc.fluid.enabled && hasFluidParticles;
         const bool hasFluidBoundaryWork    = hasFluidWork && colliderCount > 0u;
+        const bool hasFluidSoftSurfaceWork =
+            hasFluidWork && hasEnabledFluidSurface && softRenderTriangleCount > 0u;
         const bool hasSoftInternalWork =
             particleCount > 0u &&
             (softEdgeCount > 0u || softBendCount > 0u || softTetCount > 0u ||
@@ -573,6 +607,15 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                 computeBackend.computeContext, mImpl->sceneState, particleCount, particleConstants))
         {
             CRESSIM_LOG_ERROR("PhysicsSolver::step failed: SyncRigidProxyParticles dispatch.");
+            return false;
+        }
+
+        if (hasFluidSoftSurfaceWork &&
+            !mImpl->passDispatcher.buildFluidSoftSurfaceGrid(
+                computeBackend.computeContext, mImpl->sceneState, particleConstants))
+        {
+            CRESSIM_LOG_ERROR(
+                "PhysicsSolver::step failed: BuildFluidSoftSurfaceGrid dispatch.");
             return false;
         }
 
@@ -844,7 +887,13 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                     sliderJointCount > 0u && iteration < rigidJointIterations;
                 const bool runRigidContacts =
                     useInitialRigidContactSolve && iteration < rigidContactIterations;
-                const bool needContactSoftApply = runSoftContacts || runSoftRigidContacts;
+                const bool runFluidSoftSurface =
+                    runFluidSolve && hasFluidSoftSurfaceWork &&
+                    iteration >= fluidIterations - fluidSurfaceCollisionIterations;
+                const bool needContactSoftApply =
+                    runSoftContacts || runSoftRigidContacts ||
+                    (runFluidSoftSurface && hasFluidContactReaction) ||
+                    (runFluidSolve && hasFluidPressureReaction);
                 const bool needAttachmentApply =
                     hasRigidParticleAttachmentWork || hasStrandRigidAttachmentWork;
                 const bool needRoutedCableApply   = hasRoutedCableWork;
@@ -893,6 +942,14 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                                                               mImpl->sceneState, particleConstants))
                 {
                     CRESSIM_LOG_ERROR("PhysicsSolver::step failed: ClampFluidBoundary dispatch.");
+                    return false;
+                }
+                if (runFluidSoftSurface &&
+                    !mImpl->passDispatcher.solveFluidSoftSurfaceContacts(
+                        computeBackend.computeContext, mImpl->sceneState, particleConstants))
+                {
+                    CRESSIM_LOG_ERROR(
+                        "PhysicsSolver::step failed: SolveFluidSoftSurfaceContacts dispatch.");
                     return false;
                 }
                 if (runSoftInternal && !mImpl->passDispatcher.solveSoftEdgeConstraints(
@@ -1234,7 +1291,9 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                 "PhysicsSolver::step failed: ProjectFluidBoundaryVelocities dispatch.");
             return false;
         }
-        if (hasFluidWork &&
+        const bool needsPostUpdateFluidNeighbors =
+            (hasFluidWork && hasFluidVorticity) || (hasFluidParticles && finalSubstep);
+        if (needsPostUpdateFluidNeighbors &&
             !mImpl->passDispatcher.buildFluidNeighborPairs(computeBackend.computeContext,
                                                            mImpl->sceneState, particleConstants))
         {
@@ -1242,14 +1301,14 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                 "PhysicsSolver::step failed: BuildFluidNeighborPairs post-update dispatch.");
             return false;
         }
-        if (hasFluidWork &&
+        if (hasFluidWork && hasFluidVorticity &&
             !mImpl->passDispatcher.computeFluidVorticity(computeBackend.computeContext,
                                                          mImpl->sceneState, particleConstants))
         {
             CRESSIM_LOG_ERROR("PhysicsSolver::step failed: ComputeFluidVorticity dispatch.");
             return false;
         }
-        if (hasFluidWork &&
+        if (hasFluidWork && hasFluidVorticity &&
             !mImpl->passDispatcher.applyFluidVorticityConfinement(
                 computeBackend.computeContext, mImpl->sceneState, particleConstants))
         {
@@ -1257,7 +1316,7 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                 "PhysicsSolver::step failed: ApplyFluidVorticityConfinement dispatch.");
             return false;
         }
-        if (hasFluidWork &&
+        if (hasFluidParticles && finalSubstep &&
             !mImpl->passDispatcher.buildFluidRenderAnisotropy(computeBackend.computeContext,
                                                               mImpl->sceneState, particleConstants))
         {
@@ -1468,6 +1527,11 @@ bool PhysicsSolver::validateGpuMetaBlocking()
 void PhysicsSolver::setGravity(const Diligent::float3 &gravity) noexcept
 {
     mImpl->mDesc.gravity = gravity;
+}
+
+void PhysicsSolver::setFluidSimulationEnabled(bool enabled) noexcept
+{
+    mImpl->mDesc.fluid.enabled = enabled;
 }
 
 PhysicsGpuSceneView PhysicsSolver::gpuSceneView() const noexcept

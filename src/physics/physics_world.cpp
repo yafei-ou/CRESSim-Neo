@@ -886,6 +886,7 @@ struct PhysicsWorld::Impl
     std::uint32_t mActiveMovingColliderCount                                     = 0u;
     std::uint32_t mStaticColliderCount                                           = 0u;
     float mParticleGridCellSize                                                  = 0.1f;
+    float mMaxFluidSurfaceTriangleEdgeLength                                     = 0.0f;
     std::uint32_t mSoftBodyBoundsChunkCount                                      = 0u;
     std::uint32_t mMaxSuturingPathsPerPair                                       = 4u;
     std::uint32_t mMaxSuturingNodesPerPath                                       = 128u;
@@ -3428,6 +3429,13 @@ float PhysicsWorld::particleGridCellSize() const noexcept
     return mImpl->mParticleGridCellSize;
 }
 
+float PhysicsWorld::maxFluidSurfaceTriangleEdgeLength() const noexcept
+{
+    const_cast<PhysicsWorld *>(this)->mImpl->ensureRebuildDomainsUpToDate(
+        PhysicsRebuildFlags::SoftParticleLayout);
+    return mImpl->mMaxFluidSurfaceTriangleEdgeLength;
+}
+
 std::uint32_t PhysicsWorld::softBodyBoundsChunkCount() const noexcept
 {
     return mImpl->mSoftBodyBoundsChunkCount;
@@ -3802,6 +3810,9 @@ void PhysicsWorld::Impl::normalizeSoftBodyState(SoftBodyState &state) noexcept
     state.particleRadius   = std::max(state.particleRadius, 1.0e-4f);
     state.edgeCompliance   = std::max(state.edgeCompliance, 0.0f);
     state.volumeCompliance = std::max(state.volumeCompliance, 0.0f);
+    state.fluidReactionScale = std::clamp(state.fluidReactionScale, 0.0f, 1.0f);
+    state.fluidPressureReactionScale =
+        std::clamp(state.fluidPressureReactionScale, 0.0f, 10.0f);
 
     const auto clampScale = [](float value) -> float
     {
@@ -3913,7 +3924,10 @@ PhysicsWorld::Impl::SoftBodyChangeKind PhysicsWorld::Impl::classifySoftBodyChang
 {
     if (!equalSoftBodySourceDesc(previousState.source, candidate.source) ||
         previousState.restTransform != candidate.restTransform ||
-        previousState.supportsSuturing != candidate.supportsSuturing)
+        previousState.supportsSuturing != candidate.supportsSuturing ||
+        previousState.fluidSurfaceCollisionEnabled != candidate.fluidSurfaceCollisionEnabled ||
+        previousState.fluidReactionScale != candidate.fluidReactionScale ||
+        previousState.fluidPressureReactionScale != candidate.fluidPressureReactionScale)
     {
         return SoftBodyChangeKind::TopologyRebuild;
     }
@@ -4039,8 +4053,11 @@ void PhysicsWorld::Impl::applySoftBodyRuntimeProperties(
     softBody.particleRadius                      = normalizedState.particleRadius;
     softBody.edgeCompliance                      = normalizedState.edgeCompliance;
     softBody.volumeCompliance                    = normalizedState.volumeCompliance;
-    softBody.selfCollisionEnabled                = normalizedState.selfCollisionEnabled;
-    softBody.supportsSuturing                    = normalizedState.supportsSuturing;
+    softBody.selfCollisionEnabled         = normalizedState.selfCollisionEnabled;
+    softBody.fluidSurfaceCollisionEnabled = normalizedState.fluidSurfaceCollisionEnabled;
+    softBody.fluidReactionScale            = normalizedState.fluidReactionScale;
+    softBody.fluidPressureReactionScale    = normalizedState.fluidPressureReactionScale;
+    softBody.supportsSuturing              = normalizedState.supportsSuturing;
 
     softBody.contactMaterialIndex = findOrAppendParticleContactMaterial(
         mParticleContactMaterials, toParticleContactMaterial(softBody.material.contact));
@@ -5475,6 +5492,32 @@ void PhysicsWorld::Impl::rebuildSoftParticleLayout() noexcept
         mParticles.adjacencyCounts[particleIndex] = static_cast<std::uint32_t>(neighbors.size());
         mParticles.adjacencyIndices.insert(mParticles.adjacencyIndices.end(), neighbors.begin(),
                                            neighbors.end());
+    }
+
+    mMaxFluidSurfaceTriangleEdgeLength = 0.0f;
+    for (const SoftBodyState &softBody : mSoftBodySnapshot)
+    {
+        if (!softBody.fluidSurfaceCollisionEnabled)
+        {
+            continue;
+        }
+        for (const Diligent::uint3 &face : softBody.boundaryFaces)
+        {
+            if (face.x >= softBody.restPositions.size() ||
+                face.y >= softBody.restPositions.size() ||
+                face.z >= softBody.restPositions.size())
+            {
+                continue;
+            }
+            const Diligent::float3 &a = softBody.restPositions[face.x];
+            const Diligent::float3 &b = softBody.restPositions[face.y];
+            const Diligent::float3 &c = softBody.restPositions[face.z];
+            mMaxFluidSurfaceTriangleEdgeLength = std::max(
+                mMaxFluidSurfaceTriangleEdgeLength,
+                std::max({std::sqrt(Diligent::dot(b - a, b - a)),
+                          std::sqrt(Diligent::dot(c - b, c - b)),
+                          std::sqrt(Diligent::dot(a - c, a - c))}));
+        }
     }
 
     recomputeParticleGridCellSize();

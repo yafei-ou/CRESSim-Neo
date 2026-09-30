@@ -106,7 +106,7 @@ struct FluidSolverSettings
     float boundaryDeltaScale   = 0.08f; ///< Boundary position delta scale.
     float maxUnderDensityRatio =
         0.0f;               ///< Threshold below rest density for allowing negative pressure.
-    float reserved1 = 0.0f; ///< Reserved padding.
+    bool enabled = true; ///< Whether fluid particles are allowed to move and solve.
     float reserved2 = 0.0f; ///< Reserved padding.
     float reserved3 = 0.0f; ///< Reserved padding.
 };
@@ -125,6 +125,8 @@ struct PhysicsSolverDesc
     std::uint32_t defaultIterations = 20; ///< Default position-solver iteration count per substep.
     std::uint32_t fluidIterations =
         0; ///< Fluid density constraint iterations (0 uses defaultIterations).
+    std::uint32_t fluidSurfaceCollisionIterations =
+        3; ///< Experimental fluid-versus-soft-surface correction rounds per substep.
     std::uint32_t softInternalIterations =
         0; ///< Soft-body internal constraint iterations (0 uses defaultIterations).
     std::uint32_t softContactIterations =
@@ -188,6 +190,10 @@ public:
     /// @brief Sets the global gravitational acceleration vector.
     /// @param gravity 3D gravity vector (m/s^2).
     void setGravity(const Diligent::float3 &gravity) noexcept;
+
+    /// @brief Enables or freezes all fluid simulation without pausing other physics.
+    /// @param enabled True to simulate fluid; false to hold fluid particles in place.
+    void setFluidSimulationEnabled(bool enabled) noexcept;
 
     /// @brief Retrieves the current non-owning GPU buffer views for rigid, joint, soft, and curve
     /// scenes.

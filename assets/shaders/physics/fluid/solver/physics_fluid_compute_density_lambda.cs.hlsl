@@ -2,6 +2,7 @@
 #include "physics_particle_types.hlsli"
 #include "physics_rigid_broad_phase_types.hlsli"
 #include "physics_rigid_types.hlsli"
+#include "physics_soft_surface_common.hlsli"
 CRESSIM_STRUCTURED_BUFFER(float4, g_ParticlePositionsInvMass);
 CRESSIM_STRUCTURED_BUFFER(uint, g_ParticleKinds);
 CRESSIM_STRUCTURED_BUFFER(uint, g_FluidMaterialIndices);
@@ -16,6 +17,7 @@ CRESSIM_STRUCTURED_BUFFER(float4, g_PredictedRigidBodyOrientations);
 CRESSIM_STRUCTURED_BUFFER(float4, g_RigidBodyScales);
 CRESSIM_STRUCTURED_BUFFER(GpuColliderGeometryData, g_ColliderGeometryData);
 CRESSIM_STRUCTURED_BUFFER(GpuColliderBroadPhaseData, g_ColliderBroadPhaseData);
+CRESSIM_STRUCTURED_BUFFER(uint4, g_FluidSoftSurfaceSampleRefs);
 
 CRESSIM_RW_STRUCTURED_BUFFER(float4, g_FluidSurfaceNormalConstraints);
 
@@ -96,6 +98,32 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
 
     AccumulateFluidBoundaryDensityFromCandidates(particleIndex, selfPosition, smoothingRadius,
                                                  surfaceTension, density, surfaceNormal);
+
+    const uint softSampleBase = particleIndex * kMaxFluidSoftSamplesPerParticle;
+    [unroll]
+    for (uint sampleSlot = 0u; sampleSlot < kMaxFluidSoftSamplesPerParticle; ++sampleSlot)
+    {
+        const uint4 softSample =
+            CRESSIM_SB_LOAD(g_FluidSoftSurfaceSampleRefs, softSampleBase + sampleSlot);
+        if (softSample.x == 0xffffffffu || softSample.x >= particleCount ||
+            softSample.y >= particleCount || softSample.z >= particleCount)
+        {
+            continue;
+        }
+        const float3 a = CRESSIM_SB_LOAD(g_ParticlePositionsInvMass, softSample.x).xyz;
+        const float3 b = CRESSIM_SB_LOAD(g_ParticlePositionsInvMass, softSample.y).xyz;
+        const float3 c = CRESSIM_SB_LOAD(g_ParticlePositionsInvMass, softSample.z).xyz;
+        const uint localSample = FluidSoftSurfaceSampleLocalIndex(softSample.w);
+        const float3 samplePosition =
+            FluidSoftSurfaceSamplePosition(a, b, c, localSample);
+        const float3 separation = selfPosition - samplePosition;
+        const float distance = length(separation);
+        if (distance > kEpsilon && distance < smoothingRadius)
+        {
+            density += FluidSpikyKernel(distance, smoothingRadius) *
+                       FluidSoftSurfaceSampleWeight(a, b, c, smoothingRadius);
+        }
+    }
 
     const float constraint =
         max(density - restDensity, -restDensity * max(kFluidMaxUnderDensityRatio, 0.0)) *

@@ -2035,6 +2035,14 @@ PYBIND11_MODULE(_cressim_neo, m)
                        "XPBD volume conservation constraint compliance.")
         .def_readwrite("self_collision_enabled", &SoftBodyComponent::selfCollisionEnabled,
                        "Enable internal self-collision handling.")
+        .def_readwrite("fluid_surface_collision_enabled",
+                       &SoftBodyComponent::fluidSurfaceCollisionEnabled,
+                       "Enable fluid collision against deforming surface triangles.")
+        .def_readwrite("fluid_reaction_scale", &SoftBodyComponent::fluidReactionScale,
+                       "Fraction of overlap correction transferred to the soft body.")
+        .def_readwrite("fluid_pressure_reaction_scale",
+                       &SoftBodyComponent::fluidPressureReactionScale,
+                       "Fluid-pressure reaction strength; zero disables pressure transfer.")
         .def_readwrite("supports_suturing", &SoftBodyComponent::supportsSuturing,
                        "Enable surgical thread suturing insertion.")
         .def_readwrite("collision_layer", &SoftBodyComponent::collisionLayer,

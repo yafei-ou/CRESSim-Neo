@@ -557,6 +557,7 @@ bool PhysicsSceneGpuState::ensureCapacity(
         mPersistentSoftTopology.softBodyFallbackNormalsBuffer != nullptr &&
         mPersistentSoftTopology.softBodyRenderNormalsBuffer != nullptr &&
         mPersistentSoftTopology.softBodyWorldAabbsBuffer != nullptr &&
+        mPersistentSoftTopology.fluidSurfaceBodyParamsBuffer != nullptr &&
         mPersistentSuturing.pairsBuffer != nullptr &&
         mPersistentSuturing.particleRefsBuffer != nullptr &&
         mPersistentSuturing.insertionStatesBuffer != nullptr &&
@@ -577,6 +578,11 @@ bool PhysicsSceneGpuState::ensureCapacity(
         mTransientState.particleBroadPhaseKeysBuffer != nullptr &&
         mTransientState.particleBroadPhaseKeysScratchBuffer != nullptr &&
         mTransientState.particleCellRangesBuffer != nullptr &&
+        mTransientState.fluidSurfaceGridBucketCountsBuffer != nullptr &&
+        mTransientState.fluidSurfaceGridBucketOffsetsBuffer != nullptr &&
+        mTransientState.fluidSurfaceGridBucketWriteCountsBuffer != nullptr &&
+        mTransientState.fluidSurfaceGridTriangleIndicesBuffer != nullptr &&
+        mTransientState.fluidSoftSurfaceSampleRefsBuffer != nullptr &&
         mTransientState.softRadixBitFlagsBuffer != nullptr &&
         mTransientState.softRadixBitOffsetsBuffer != nullptr &&
         mTransientState.softRadixMetaBuffer != nullptr &&
@@ -1297,6 +1303,11 @@ bool PhysicsSceneGpuState::ensureCapacity(
                                 Diligent::BIND_SHADER_RESOURCE, Diligent::USAGE_DEFAULT,
                                 Diligent::CPU_ACCESS_NONE, contextMask,
                                 mPersistentSoftTopology.renderTriangleParticleIndicesBuffer) ||
+        !ensureStructuredBuffer(renderDevice, "CRESSimNeo.Physics.FluidSurfaceBodyParams",
+                                sizeof(Diligent::float4), newSoftBodyRangeCapacity,
+                                Diligent::BIND_SHADER_RESOURCE, Diligent::USAGE_DEFAULT,
+                                Diligent::CPU_ACCESS_NONE, contextMask,
+                                mPersistentSoftTopology.fluidSurfaceBodyParamsBuffer) ||
         !ensureStructuredBuffer(renderDevice, "CRESSimNeo.Physics.SoftRenderTriangleNormals",
                                 sizeof(Diligent::float4), newSoftRenderTriangleCapacity,
                                 Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
@@ -1407,6 +1418,36 @@ bool PhysicsSceneGpuState::ensureCapacity(
                                 Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
                                 Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask,
                                 mTransientState.particleCellRangesBuffer) ||
+        !ensureStructuredBuffer(
+            renderDevice, "CRESSimNeo.Physics.FluidSurfaceGridBucketCounts",
+            sizeof(std::uint32_t), newParticleCellRangeCapacity,
+            Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
+            Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask,
+            mTransientState.fluidSurfaceGridBucketCountsBuffer) ||
+        !ensureStructuredBuffer(
+            renderDevice, "CRESSimNeo.Physics.FluidSurfaceGridBucketOffsets",
+            sizeof(std::uint32_t), newParticleCellRangeCapacity,
+            Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
+            Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask,
+            mTransientState.fluidSurfaceGridBucketOffsetsBuffer) ||
+        !ensureStructuredBuffer(
+            renderDevice, "CRESSimNeo.Physics.FluidSurfaceGridBucketWriteCounts",
+            sizeof(std::uint32_t), newParticleCellRangeCapacity,
+            Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
+            Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask,
+            mTransientState.fluidSurfaceGridBucketWriteCountsBuffer) ||
+        !ensureStructuredBuffer(
+            renderDevice, "CRESSimNeo.Physics.FluidSurfaceGridTriangleIndices",
+            sizeof(std::uint32_t), newSoftRenderTriangleCapacity,
+            Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
+            Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask,
+            mTransientState.fluidSurfaceGridTriangleIndicesBuffer) ||
+        !ensureStructuredBuffer(
+            renderDevice, "CRESSimNeo.Physics.FluidSoftSurfaceSampleRefs",
+            sizeof(Diligent::uint4), newSoftParticleCapacity * 16u,
+            Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
+            Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask,
+            mTransientState.fluidSoftSurfaceSampleRefsBuffer) ||
         !ensureStructuredBuffer(renderDevice, "CRESSimNeo.Physics.SoftRadixBitFlags",
                                 sizeof(std::uint32_t), newSoftScanCapacity,
                                 Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
@@ -2463,8 +2504,9 @@ bool PhysicsSceneGpuState::uploadWorldState(Diligent::IDeviceContext *computeCon
         ((needsSoftTopologyUpload || needsSoftConstraintAdjacencyUpload) &&
          !uploadSoftTopology(
              computeContext, static_cast<std::uint32_t>(particles.size()), softRenderData,
-             distanceConstraints, bendConstraints, volumeConstraints, strandSegments, strandJoints,
-             strandDistanceConstraints, strandSegmentStates, strandRigidAttachments)))
+             world.softBodySnapshot(), distanceConstraints, bendConstraints, volumeConstraints,
+             strandSegments, strandJoints, strandDistanceConstraints, strandSegmentStates,
+             strandRigidAttachments)))
     {
         return false;
     }
@@ -2552,6 +2594,7 @@ void PhysicsSceneGpuState::clearPublishedSceneCounts() noexcept
     mSuturingParticleCount        = 0u;
     mSuturingPathHeaderCount      = 0u;
     mSuturingPathNodeCount        = 0u;
+    mFluidSurfaceTriangleCount    = 0u;
     mCurveRenderCount             = 0u;
     mRigidParticleAttachmentCount = 0u;
     mStrandRigidAttachmentCount   = 0u;
@@ -2615,6 +2658,14 @@ void PhysicsSceneGpuState::publishSceneCounts(
     mSuturingParticleCount   = static_cast<std::uint32_t>(suturingParticleIndices.size());
     mSuturingPathHeaderCount = suturingPathHeaderCount;
     mSuturingPathNodeCount   = suturingPathNodeCount;
+    const bool hasEnabledFluidSurface =
+        std::any_of(world.softBodySnapshot().begin(), world.softBodySnapshot().end(),
+                    [](const SoftBodyState &body)
+                    { return body.fluidSurfaceCollisionEnabled; });
+    mFluidSurfaceTriangleCount =
+        hasEnabledFluidSurface
+            ? static_cast<std::uint32_t>(world.softRenderData().triangleParticleIndices.size())
+            : 0u;
     mCurveRenderCount        = static_cast<std::uint32_t>(curveRenderData.descriptors.size());
 }
 
@@ -3226,6 +3277,7 @@ bool PhysicsSceneGpuState::uploadParticles(
 bool PhysicsSceneGpuState::uploadSoftTopology(
     Diligent::IDeviceContext *computeContext, std::uint32_t particleCount,
     const SoftRenderDataHost &softRenderData,
+    const std::vector<SoftBodyState> &softBodies,
     const std::vector<DeformableDistanceConstraint> &distanceConstraints,
     const std::vector<DeformableBendConstraint> &bendConstraints,
     const std::vector<DeformableVolumeConstraint> &volumeConstraints,
@@ -3433,6 +3485,15 @@ bool PhysicsSceneGpuState::uploadSoftTopology(
             GpuSoftRenderVertexTriangleRange{src.start, src.count, src.reserved0, src.reserved1};
     }
 
+    std::vector<Diligent::float4> fluidSurfaceBodyParams(softBodies.size());
+    for (std::size_t bodyIndex = 0u; bodyIndex < softBodies.size(); ++bodyIndex)
+    {
+        const SoftBodyState &body = softBodies[bodyIndex];
+        fluidSurfaceBodyParams[bodyIndex] =
+            Diligent::float4{body.fluidSurfaceCollisionEnabled ? 1.0f : 0.0f,
+                             body.fluidReactionScale, body.fluidPressureReactionScale, 0.0f};
+    }
+
     std::vector<GpuSoftBodyParticleRange> softBodyParticleRanges(
         softRenderData.softBodyParticleRanges.size());
     std::vector<GpuSoftBodyChunkRange> softBodyChunkRanges(
@@ -3541,6 +3602,10 @@ bool PhysicsSceneGpuState::uploadSoftTopology(
                computeContext, mPersistentSoftTopology.renderTriangleParticleIndicesBuffer,
                softRenderData.triangleParticleIndices, 0u,
                static_cast<std::uint32_t>(softRenderData.triangleParticleIndices.size())) &&
+           updateStructuredBufferRange(
+               computeContext, mPersistentSoftTopology.fluidSurfaceBodyParamsBuffer,
+               fluidSurfaceBodyParams, 0u,
+               static_cast<std::uint32_t>(fluidSurfaceBodyParams.size())) &&
            updateStructuredBufferRange(computeContext,
                                        mPersistentSoftTopology.softBodyParticleRangesBuffer,
                                        softBodyParticleRanges, 0u,
@@ -4414,6 +4479,10 @@ PhysicsGpuSceneView PhysicsSceneGpuState::sceneView() const noexcept
     view.soft.renderPositionsBuffer         = mPersistentSoftTopology.softBodyRenderPositionsBuffer;
     view.soft.renderNormalsBuffer           = mPersistentSoftTopology.softBodyRenderNormalsBuffer;
     view.soft.worldAabbsBuffer              = mPersistentSoftTopology.softBodyWorldAabbsBuffer;
+    view.soft.fluidSurfaceTrianglesBuffer =
+        mPersistentSoftTopology.renderTriangleParticleIndicesBuffer;
+    view.soft.fluidSurfaceBodyParamsBuffer =
+        mPersistentSoftTopology.fluidSurfaceBodyParamsBuffer;
     view.soft.softBodyCount                 = mSoftBodyCount;
     view.soft.edgeCount                     = mSoftEdgeCount;
     view.soft.bendCount                     = mSoftBendCount;
@@ -4424,6 +4493,7 @@ PhysicsGpuSceneView PhysicsSceneGpuState::sceneView() const noexcept
     view.soft.suturingPairCount             = mSuturingPairCount;
     view.soft.suturingPathHeaderCount       = mSuturingPathHeaderCount;
     view.soft.suturingPathNodeCount         = mSuturingPathNodeCount;
+    view.soft.fluidSurfaceTriangleCount     = mFluidSurfaceTriangleCount;
     view.soft.bindingGeneration             = mSoftBindingGeneration;
     view.curve.descriptorsBuffer            = mPersistentCurveRender.descriptorsBuffer;
     view.curve.particleIndicesBuffer        = mPersistentCurveRender.particleIndicesBuffer;

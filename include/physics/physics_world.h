@@ -742,6 +742,9 @@ public:
     /// @return Grid cell dimension.
     float particleGridCellSize() const noexcept;
 
+    /// @brief Gets the largest rest edge among surfaces using experimental fluid collision.
+    float maxFluidSurfaceTriangleEdgeLength() const noexcept;
+
     /// @brief Gets number of bounding box chunks for soft body broadphase.
     /// @return Chunk count.
     std::uint32_t softBodyBoundsChunkCount() const noexcept;

@@ -219,6 +219,12 @@ public:
     bool clampFluidBoundary(Diligent::IDeviceContext *computeContext,
                             const PhysicsSceneGpuState &sceneState,
                             const GpuParticleDispatchConstants &constants);
+    bool buildFluidSoftSurfaceGrid(Diligent::IDeviceContext *computeContext,
+                                   const PhysicsSceneGpuState &sceneState,
+                                   const GpuParticleDispatchConstants &constants);
+    bool solveFluidSoftSurfaceContacts(Diligent::IDeviceContext *computeContext,
+                                       const PhysicsSceneGpuState &sceneState,
+                                       const GpuParticleDispatchConstants &constants);
     bool projectFluidBoundaryVelocities(Diligent::IDeviceContext *computeContext,
                                         const PhysicsSceneGpuState &sceneState,
                                         const GpuParticleDispatchConstants &constants);
@@ -527,6 +533,11 @@ private:
     gpu::GpuComputePass mComputeFluidDeltaPositionsPass;
     gpu::GpuComputePass mApplyFluidDeltaPositionsPass;
     gpu::GpuComputePass mClampFluidBoundaryPass;
+    gpu::GpuComputePass mClearFluidSoftSurfaceGridPass;
+    gpu::GpuComputePass mCountFluidSoftSurfaceGridPass;
+    gpu::GpuComputePass mScatterFluidSoftSurfaceGridPass;
+    gpu::GpuComputePass mFindFluidSoftSurfaceNeighborsPass;
+    gpu::GpuComputePass mSolveFluidSoftSurfaceContactsPass;
     gpu::GpuComputePass mProjectFluidBoundaryVelocitiesPass;
     gpu::GpuComputePass mComputeFluidVorticityPass;
     gpu::GpuComputePass mApplyFluidVorticityConfinementPass;

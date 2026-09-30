@@ -1576,6 +1576,9 @@ bool World::setSoftBody(common::EntityId entityId, const SoftBodyComponent &comp
     state.edgeCompliance       = component.edgeCompliance;
     state.volumeCompliance     = component.volumeCompliance;
     state.selfCollisionEnabled = component.selfCollisionEnabled;
+    state.fluidSurfaceCollisionEnabled = component.fluidSurfaceCollisionEnabled;
+    state.fluidReactionScale            = component.fluidReactionScale;
+    state.fluidPressureReactionScale    = component.fluidPressureReactionScale;
     state.supportsSuturing     = component.supportsSuturing;
     state.collisionLayer       = component.collisionLayer;
     state.collisionMask        = component.collisionMask;
