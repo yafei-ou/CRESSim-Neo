@@ -96,6 +96,13 @@ add_cressim_example(
 )
 
 add_cressim_example(
+    NAME physics_fluid_soft_container
+    SOURCE fluid_soft_container.cpp
+    COMPILE_DEFINITIONS
+        "CRESSIM_NEO_SOURCE_ASSET_DIR=\"${PROJECT_SOURCE_DIR}/assets\""
+)
+
+add_cressim_example(
     NAME physics_fluid_tall_block_stress
     SOURCE fluid_tall_block_stress.cpp
 )
