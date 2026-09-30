@@ -103,6 +103,11 @@ add_cressim_example(
 )
 
 add_cressim_example(
+    NAME physics_fluid_soft_tube
+    SOURCE fluid_soft_tube.cpp
+)
+
+add_cressim_example(
     NAME physics_fluid_tall_block_stress
     SOURCE fluid_tall_block_stress.cpp
 )
