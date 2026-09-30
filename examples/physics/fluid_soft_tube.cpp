@@ -47,8 +47,8 @@ constexpr float kTubeLength          = 6.0f;
 constexpr float kTubeInnerRadius     = 0.34f;
 constexpr float kTubeOuterRadius     = 0.50f;
 constexpr float kTubeTiltRadians     = 0.0f;
-constexpr std::uint32_t kAxialSegments    = 24u;
-constexpr std::uint32_t kRadialSegments   = 16u;
+constexpr std::uint32_t kAxialSegments    = 16u;
+constexpr std::uint32_t kRadialSegments   = 12u;
 constexpr std::uint32_t kThicknessSegments = 2u;
 constexpr Diligent::float3 kTubeCenter{0.0f, 2.35f, 0.0f};
 
@@ -365,7 +365,7 @@ bool authorBlood(cressim::neo::engine::World &world)
     fluid.material.cohesion                        = 0.10f;
     fluid.material.gravityScale                    = 1.0f;
     fluid.material.cflCoefficient                  = 0.65f;
-    fluid.material.vorticityConfinement            = 0.08f;
+    fluid.material.vorticityConfinement            = 0.0f;
     fluid.material.surfaceTension                  = 0.30f;
     fluid.visualColor                              = {0.86f, 0.05f, 0.06f, 0.88f};
     fluid.collisionLayer                           = 0x2u;
@@ -423,12 +423,12 @@ int main(int argc, char **argv)
     auto config = cressim::neo::examples::helpers::makeRuntimeConfig(options.common);
     config.physicsDesc.fluid.enabled                = false;
     config.physicsDesc.fluid.boundaryDensityScale   = 0.01f;
-    config.physicsDesc.substeps                     = 6u;
-    config.physicsDesc.defaultIterations            = 10u;
-    config.physicsDesc.fluidIterations              = 10u;
-    config.physicsDesc.fluidSurfaceCollisionIterations = 6u;
-    config.physicsDesc.softInternalIterations       = 10u;
-    config.physicsDesc.softContactIterations        = 10u;
+    config.physicsDesc.substeps                     = 4u;
+    config.physicsDesc.defaultIterations            = 6u;
+    config.physicsDesc.fluidIterations              = 6u;
+    config.physicsDesc.fluidSurfaceCollisionIterations = 4u;
+    config.physicsDesc.softInternalIterations       = 6u;
+    config.physicsDesc.softContactIterations        = 2u;
 
     DebugViewerApp viewer;
     ViewerExampleDefaults defaults{};
@@ -495,7 +495,7 @@ int main(int argc, char **argv)
         fluidVisuals.specular                   = {0.46f, 0.30f, 0.30f};
         fluidVisuals.fresnel                    = 0.76f;
         fluidVisuals.depthEdgeThreshold         = 0.12f;
-        fluidVisuals.filterRadiusPixels         = 5.0f;
+        fluidVisuals.filterRadiusPixels         = 4.0f;
         fluidVisuals.filterWorldRadius          = 0.18f;
         fluidVisuals.filterDepthThreshold       = 0.10f;
         fluidVisuals.enableBackgroundRefraction = true;
