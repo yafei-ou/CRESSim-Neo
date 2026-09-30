@@ -3169,6 +3169,9 @@ PYBIND11_MODULE(_cressim_neo, m)
              "Returns engine version and optional feature support information.")
         .def("set_gravity", &Runtime::setGravity,
              "Sets the physics solver gravity when the runtime is initialized.", py::arg("gravity"))
+        .def("set_fluid_simulation_enabled", &Runtime::setFluidSimulationEnabled,
+             "Enables or freezes fluid simulation without pausing other physics.",
+             py::arg("enabled"))
         .def("prepare", &Runtime::prepare,
              "Prepares authored world, render, and ultrasound state for upload. Does nothing "
              "before initialization.")

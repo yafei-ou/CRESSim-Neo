@@ -1372,6 +1372,7 @@ private:
         }
     }
 
+public:
     bool consumeKeyPress(int key)
     {
         if (!mDesc.windowEnabled || mWindow == nullptr || key < 0)
@@ -1385,6 +1386,7 @@ private:
         return down && !wasDown;
     }
 
+private:
     bool isKeyDown(int primary, int secondary = -1) const
     {
         if (!mDesc.windowEnabled || mWindow == nullptr)
@@ -1542,6 +1544,11 @@ bool DebugViewerApp::run(engine::Runtime &runtime, DebugViewerCameraBinding came
                          DebugViewerCallbacks callbacks)
 {
     return mImpl->run(runtime, camera, std::move(callbacks));
+}
+
+bool DebugViewerApp::consumeKeyPress(int key)
+{
+    return mImpl->consumeKeyPress(key);
 }
 
 void DebugViewerApp::requestExit()

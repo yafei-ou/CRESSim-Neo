@@ -567,6 +567,14 @@ void Runtime::setGravity(const Diligent::float3 &gravity) noexcept
     }
 }
 
+void Runtime::setFluidSimulationEnabled(bool enabled) noexcept
+{
+    if (mImpl->mPhysicsSolver != nullptr)
+    {
+        mImpl->mPhysicsSolver->setFluidSimulationEnabled(enabled);
+    }
+}
+
 const graphics::RenderStats &Runtime::lastRenderStats() const noexcept
 {
     return mImpl->mLastRenderStats;

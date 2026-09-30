@@ -121,6 +121,10 @@ public:
     /// @param gravity Gravity acceleration vector.
     void setGravity(const Diligent::float3 &gravity) noexcept;
 
+    /// @brief Enables or freezes fluid simulation while leaving other physics active.
+    /// @param enabled True to simulate fluid; false to hold fluid particles in place.
+    void setFluidSimulationEnabled(bool enabled) noexcept;
+
     /// @brief Returns statistics from the most recent visual-sensor render.
     const graphics::RenderStats &lastRenderStats() const noexcept;
 

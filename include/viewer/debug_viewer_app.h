@@ -163,6 +163,14 @@ public:
     bool run(engine::Runtime &runtime, DebugViewerCameraBinding camera,
              DebugViewerCallbacks callbacks = {});
 
+    /// @brief Returns true once when a keyboard key changes from released to pressed.
+    ///
+    /// This is intended for example-specific controls used from a `beforeTick` callback. The key
+    /// value uses the same GLFW-compatible integer codes as DebugViewerKeymap.
+    /// @param key Keyboard key code to query.
+    /// @return True only on the first frame for which the key is held down.
+    bool consumeKeyPress(int key);
+
     /// @brief Requests the application main loop to terminate after the current frame.
     void requestExit();
 
