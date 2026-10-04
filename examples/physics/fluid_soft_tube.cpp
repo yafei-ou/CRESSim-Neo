@@ -52,16 +52,23 @@ constexpr std::uint32_t kRadialSegments   = 12u;
 constexpr std::uint32_t kThicknessSegments = 2u;
 constexpr Diligent::float3 kTubeCenter{0.0f, 2.35f, 0.0f};
 
-constexpr float kTubeParticleMass       = 0.020f;
-constexpr float kTubeParticleRadius     = 0.10f;
-constexpr float kTubeEdgeCompliance     = 0.0006f;
-constexpr float kTubeVolumeCompliance   = 0.0002f;
-constexpr float kFluidParticleRadius    = 0.06f;
-constexpr float kFluidParticleSpacing   = 0.12f;
-constexpr float kBloodVelocityDamping   = 8.0f;
+constexpr float kTubeParticleRadius   = 0.10f;
+constexpr float kFluidParticleRadius  = 0.06f;
+constexpr float kFluidParticleSpacing = 0.12f;
+// Blood and soft tissue have nearly equal physical densities. The value stays
+// in the solver's existing scale; the important part is deriving both masses
+// from the same density and from the volume represented by each particle.
+constexpr float kBloodAndTissueReferenceDensity = 55.0f;
+constexpr float kBloodParticleMass =
+    kBloodAndTissueReferenceDensity * kFluidParticleSpacing * kFluidParticleSpacing *
+    kFluidParticleSpacing;
+constexpr float kOldTubeParticleMass     = 0.020f;
+constexpr float kOldTubeEdgeCompliance   = 0.0006f;
+constexpr float kOldTubeVolumeCompliance = 0.0002f;
+constexpr float kBloodVelocityDamping = 2.0f;
 constexpr Diligent::float3 kFluidSize{1.80f, 0.36f, 0.36f};
 constexpr float kFluidCenterLocalX = -1.8f;
-constexpr float kFluidCenterLocalY = 0.0f;
+constexpr float kFluidCenterLocalY = -0.18f;
 constexpr int kSpaceKey            = 32;
 constexpr std::uint64_t kAutomaticReleaseFrame = 120u;
 
@@ -284,6 +291,22 @@ TubeGeometry makeTubeGeometry()
     return tube;
 }
 
+float tubeParticleMassFromMesh(const TubeGeometry &tube)
+{
+    float totalVolume = 0.0f;
+    for (std::size_t index = 0u; index + 3u < tube.tetIndices.size(); index += 4u)
+    {
+        const Diligent::float3 &a = tube.particlePositions[tube.tetIndices[index]];
+        const Diligent::float3 &b = tube.particlePositions[tube.tetIndices[index + 1u]];
+        const Diligent::float3 &c = tube.particlePositions[tube.tetIndices[index + 2u]];
+        const Diligent::float3 &d = tube.particlePositions[tube.tetIndices[index + 3u]];
+        totalVolume +=
+            std::abs(Diligent::dot(Diligent::cross(b - a, c - a), d - a)) / 6.0f;
+    }
+    return kBloodAndTissueReferenceDensity * totalVolume /
+           static_cast<float>(tube.particlePositions.size());
+}
+
 MaterialHandle registerMaterial(cressim::neo::graphics::RenderResourceManager &resources,
                                 const MaterialResourceDesc &description)
 {
@@ -325,20 +348,23 @@ bool authorTube(cressim::neo::engine::World &world, MeshHandle mesh, MaterialHan
     softBody.source.tetMesh.objectSpaceRestPositions = tube.particlePositions;
     softBody.source.tetMesh.tetVertexIndices         = tube.tetIndices;
     softBody.source.tetMesh.staticParticleIndices    = tube.fixedParticleIndices;
-    softBody.particleMass                 = kTubeParticleMass;
-    softBody.particleRadius               = kTubeParticleRadius;
-    softBody.edgeCompliance               = kTubeEdgeCompliance;
-    softBody.volumeCompliance             = kTubeVolumeCompliance;
-    softBody.selfCollisionEnabled         = false;
+    softBody.particleMass   = tubeParticleMassFromMesh(tube);
+    softBody.particleRadius = kTubeParticleRadius;
+    // Preserve the previous material stiffness after replacing the arbitrary
+    // particle mass with a density-and-volume-derived mass.
+    const float complianceMassScale = kOldTubeParticleMass / softBody.particleMass;
+    softBody.edgeCompliance         = kOldTubeEdgeCompliance * complianceMassScale;
+    softBody.volumeCompliance       = kOldTubeVolumeCompliance * complianceMassScale;
+    softBody.selfCollisionEnabled = false;
     softBody.fluidSurfaceCollisionEnabled = true;
     softBody.fluidReactionScale           = 1.0f;
-    softBody.fluidPressureReactionScale   = 5.0f;
+    softBody.fluidPressureReactionScale   = 1.0f;
     softBody.collisionLayer               = 0x1u;
     softBody.collisionMask                = 0xffffffffu;
     softBody.material.contact.friction       = 0.12f;
     softBody.material.contact.staticFriction = 0.16f;
     softBody.material.contact.restitution    = 0.0f;
-    softBody.material.contact.damping        = 0.85f;
+    softBody.material.contact.damping        = 2.0f;
     return world.setSoftBody(entity, softBody);
 }
 
@@ -356,8 +382,7 @@ bool authorBlood(cressim::neo::engine::World &world)
     fluid.source.regularGrid.size                  = kFluidSize;
     fluid.source.regularGrid.targetParticleSpacing = kFluidParticleSpacing;
     fluid.particleRadius                           = kFluidParticleRadius;
-    const float diameter                           = 2.0f * fluid.particleRadius;
-    fluid.particleMass                             = diameter * diameter * diameter * 55.0f;
+    fluid.particleMass                             = kBloodParticleMass;
     fluid.material.contact.friction                = 0.025f;
     fluid.material.contact.staticFriction          = 0.035f;
     fluid.material.contact.restitution             = 0.0f;
