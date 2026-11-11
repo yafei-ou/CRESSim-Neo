@@ -95,6 +95,7 @@ struct PhysicsSolver::Impl
     bool lastStepHadSoftPairWork                    = false;
     std::uint64_t lastAppliedRigidBindingGeneration = 0u;
     std::uint64_t lastAppliedSoftBindingGeneration  = 0u;
+    std::uint64_t lastPreparedRenderTopologyRevision = ~0ull;
     bool mInitialized                               = false;
 };
 
@@ -298,7 +299,8 @@ bool PhysicsSolver::syncWorldState(PhysicsWorld &world)
             gpu::contextMaskForId(computeBackend.contextId) |
                 gpu::contextMaskForId(graphicsBackend.contextId),
             sharedQueueFamilyIndices.data(), sharedQueueFamilyIndexCount,
-            mImpl->mDevice.supportsNativePhysicsFloatAtomics()))
+            mImpl->mDevice.supportsNativePhysicsFloatAtomics(),
+            mImpl->mDesc.reserveSoftTopologyGrowth))
     {
         CRESSIM_LOG_ERROR("PhysicsSolver::syncWorldState failed: ensureCapacity.");
         return false;
@@ -322,6 +324,27 @@ bool PhysicsSolver::syncWorldState(PhysicsWorld &world)
     {
         CRESSIM_LOG_ERROR("PhysicsSolver::syncWorldState failed: uploadWorldState.");
         return false;
+    }
+
+    // A render frame may not contain a fixed physics step. New topology must
+    // still have valid drawing positions/normals/bounds immediately after its
+    // upload, rather than displaying zero-filled buffers for one frame.
+    if (softBindingsChanged ||
+        mImpl->lastPreparedRenderTopologyRevision != world.softTopologyRevision())
+    {
+        if (!mImpl->passDispatcher.skinSoftRenderVertices(computeBackend.computeContext,
+                mImpl->sceneState, static_cast<std::uint32_t>(softRenderData.vertexBindings.size())) ||
+            !mImpl->passDispatcher.updateSoftTriangleNormals(computeBackend.computeContext,
+                mImpl->sceneState, softRenderTriangleCount) ||
+            !mImpl->passDispatcher.updateSoftRenderNormals(computeBackend.computeContext,
+                mImpl->sceneState, static_cast<std::uint32_t>(softRenderData.fallbackNormals.size())) ||
+            !mImpl->passDispatcher.updateSoftBodyBounds(computeBackend.computeContext,
+                mImpl->sceneState, world.softBodyCount(), softBodyBoundsChunkCount))
+        {
+            CRESSIM_LOG_ERROR("PhysicsSolver: could not prepare drawing data after topology update.");
+            return false;
+        }
+        mImpl->lastPreparedRenderTopologyRevision = world.softTopologyRevision();
     }
 
     return true;
@@ -401,16 +424,19 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
         std::any_of(world.softBodySnapshot().begin(), world.softBodySnapshot().end(),
                     [](const SoftBodyState &body)
                     {
-                        return body.fluidSurfaceCollisionEnabled &&
+                        return body.fluidSurfaceCollisionEnabled && !body.fluidSurfaceContactOnly &&
                                body.fluidReactionScale > 0.0f;
                     });
     const bool hasFluidPressureReaction =
         std::any_of(world.softBodySnapshot().begin(), world.softBodySnapshot().end(),
                     [](const SoftBodyState &body)
                     {
-                        return body.fluidSurfaceCollisionEnabled &&
+                        return body.fluidSurfaceCollisionEnabled && !body.fluidSurfaceContactOnly &&
                                body.fluidPressureReactionScale > 0.0f;
                     });
+    const bool hasFluidViscosity =
+        std::any_of(world.fluidSnapshot().begin(), world.fluidSnapshot().end(),
+                    [](const FluidState &fluid) { return fluid.material.viscosity > 0.0f; });
     const bool hasFluidVorticity =
         std::any_of(world.fluidSnapshot().begin(), world.fluidSnapshot().end(),
                     [](const FluidState &fluid)
@@ -425,6 +451,13 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
         resolveIterations(mImpl->mDesc.fluidIterations, defaultIterations);
     const std::uint32_t fluidSurfaceCollisionIterations =
         std::min(mImpl->mDesc.fluidSurfaceCollisionIterations, fluidIterations);
+    // Position contacts can use the final iteration again: viscosity now works
+    // on velocities after the position solve, not on intermediate corrections.
+    const std::uint32_t fluidSurfaceCollisionEnd = fluidIterations;
+    const std::uint32_t fluidSurfaceCollisionBegin =
+        (fluidSurfaceCollisionEnd > fluidSurfaceCollisionIterations)
+            ? fluidSurfaceCollisionEnd - fluidSurfaceCollisionIterations
+            : 0u;
     const std::uint32_t softInternalIterations =
         resolveIterations(mImpl->mDesc.softInternalIterations, defaultIterations);
     const std::uint32_t softContactIterations =
@@ -437,6 +470,17 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
         std::max(std::max(std::max(fluidIterations, softInternalIterations), softContactIterations),
                  std::max(rigidJointIterations, rigidContactIterations));
     const float substepDt = frameContext.deltaSeconds / static_cast<float>(substeps);
+    const bool hasTwoWayPointAttachments=std::any_of(
+        world.particleDistanceConstraintSnapshot().begin(),world.particleDistanceConstraintSnapshot().end(),
+        [](const auto &c){return c.enabled && !c.oneWay && c.restLength<=1e-8f;});
+    const bool canHaveParticleContacts = true;
+    // Exact flat queries avoid preparing a rigid collision tree when all
+    // boundaries are prescribed. This is independent of the fluid backend.
+    const bool kinematicBoundaries = colliderCount <= 64u &&
+        std::none_of(world.rigidBodySnapshot().begin(), world.rigidBodySnapshot().end(),
+            [](const RigidBodyState &body) { return body.bodyType == RigidBodyType::Dynamic; }) &&
+        ballJointCount == 0u && sphericalJointCount == 0u && hingeJointCount == 0u &&
+        sliderJointCount == 0u && rigidDistanceConstraintCount == 0u && routedCableCount == 0u;
 
     if (!mImpl->passDispatcher.updateSolverConfig(computeBackend.computeContext,
                                                   makeSolverConfig(mImpl->mDesc)))
@@ -488,6 +532,7 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
         particleConstants.fluidSurfaceTriangleCount =
             hasEnabledFluidSurface ? softRenderTriangleCount : 0u;
         particleConstants.fluidSurfaceGridCellSize = fluidSurfaceGridCellSize;
+        particleConstants.kinematicBoundaryMode = kinematicBoundaries ? 1u : 0u;
 
         const bool hasParticleNeighborWork = particleCount > 0u;
         const bool hasFluidParticles       = fluidCount > 0u && particleCount > 0u;
@@ -500,7 +545,11 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
             (softEdgeCount > 0u || softBendCount > 0u || softTetCount > 0u ||
              strandSegmentCount > 0u || strandJointCount > 0u || strandDistanceCount > 0u);
         const bool hasSoftContactSolveWork       = softContactIterations > 0u;
-        const bool hasSoftSoftContactWork        = hasSoftContactSolveWork && particleCount > 1u;
+        const bool hasToolSurfaceWork = softRenderTriangleCount > 0u &&
+            std::any_of(world.colliderSnapshot().begin(), world.colliderSnapshot().end(),
+                [](const auto &c) { return c.enabled && c.softSurfaceCollision; });
+        const bool hasSoftSoftContactWork = hasSoftContactSolveWork && particleCount > 1u &&
+            canHaveParticleContacts;
         const bool hasParticleRigidCandidateWork = particleCount > 0u && colliderCount > 0u;
         const bool hasSoftRigidContactWork =
             hasSoftContactSolveWork && hasParticleRigidCandidateWork;
@@ -526,9 +575,9 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
             CRESSIM_LOG_ERROR("PhysicsSolver::step failed: PredictState dispatch.");
             return false;
         }
-        const bool hasRigidBroadPhaseWork = world.activeMovingColliderCount() > 0u;
+        const bool hasRigidBroadPhaseWork = !kinematicBoundaries && world.activeMovingColliderCount() > 0u;
         const bool useInitialRigidContactSolve =
-            rigidContactIterations > 0u &&
+            !kinematicBoundaries && rigidContactIterations > 0u &&
             (hasRigidBroadPhaseWork || hasParticleRigidCandidateWork);
         constants.activeMovingCount = world.activeMovingColliderCount();
         constants.staticBodyCount   = world.staticColliderCount();
@@ -540,7 +589,7 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                 CRESSIM_LOG_ERROR("PhysicsSolver::step failed: UpdateRigidWorldAabbs dispatch.");
                 return false;
             }
-            if (colliderCount > 0u &&
+            if (!kinematicBoundaries && colliderCount > 0u &&
                 !mImpl->passDispatcher.compactBroadPhaseBodySets(
                     computeBackend.computeContext, mImpl->sceneState, colliderCount, constants))
             {
@@ -548,7 +597,7 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                     "PhysicsSolver::step failed: BuildBroadPhase compaction dispatch.");
                 return false;
             }
-            if ((constants.activeMovingCount > 0u || constants.staticBodyCount > 0u) &&
+            if (!kinematicBoundaries && (constants.activeMovingCount > 0u || constants.staticBodyCount > 0u) &&
                 !mImpl->passDispatcher.buildBroadPhase(computeBackend.computeContext,
                                                        mImpl->sceneState,
                                                        constants.activeMovingCount, constants))
@@ -556,7 +605,8 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                 CRESSIM_LOG_ERROR("PhysicsSolver::step failed: BuildBroadPhase dispatch.");
                 return false;
             }
-            if (constants.staticBodyCount > 0u && mImpl->sceneState.staticBroadPhaseDirty())
+            if (!kinematicBoundaries && constants.staticBodyCount > 0u &&
+                mImpl->sceneState.staticBroadPhaseDirty())
             {
                 mImpl->sceneState.setStaticBroadPhaseDirty(false);
             }
@@ -601,6 +651,15 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
             CRESSIM_LOG_ERROR("PhysicsSolver::step failed: SoftPredict dispatch.");
             return false;
         }
+        const bool cacheToolCandidates = hasToolSurfaceWork &&
+            mImpl->mDesc.toolSurfaceCandidatePadding > 0.f;
+        if (cacheToolCandidates && !mImpl->passDispatcher.buildSoftToolCandidates(
+                computeBackend.computeContext,mImpl->sceneState,particleConstants,
+                softRenderTriangleCount,mImpl->mDesc.toolSurfaceCandidatePadding))
+        {
+            CRESSIM_LOG_ERROR("PhysicsSolver::step failed: BuildSoftToolCandidates dispatch.");
+            return false;
+        }
 
         if (particleCount > 0u && rigidBodyCount > 0u &&
             !mImpl->passDispatcher.syncRigidProxyParticles(
@@ -612,10 +671,20 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
 
         if (hasFluidSoftSurfaceWork &&
             !mImpl->passDispatcher.buildFluidSoftSurfaceGrid(
-                computeBackend.computeContext, mImpl->sceneState, particleConstants))
+                    computeBackend.computeContext, mImpl->sceneState, particleConstants))
         {
             CRESSIM_LOG_ERROR(
                 "PhysicsSolver::step failed: BuildFluidSoftSurfaceGrid dispatch.");
+            return false;
+        }
+
+        if (hasFluidSoftSurfaceWork &&
+            (hasFluidContactReaction || hasFluidPressureReaction) &&
+            !mImpl->passDispatcher.clearFluidSoftSurfaceReactions(
+                computeBackend.computeContext, mImpl->sceneState, particleConstants))
+        {
+            CRESSIM_LOG_ERROR(
+                "PhysicsSolver::step failed: ClearFluidSoftSurfaceReactions dispatch.");
             return false;
         }
 
@@ -774,7 +843,7 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                               std::max(std::max(softEdgeCount, softBendCount), softTetCount)),
                      std::max(std::max(strandSegmentCount, strandJointCount), strandDistanceCount)),
             rigidParticleAttachmentCount);
-        if ((hasSoftInternalWork || hasSoftSoftContactWork || hasSoftRigidContactWork) &&
+        if ((hasSoftInternalWork || hasSoftSoftContactWork || hasSoftRigidContactWork || hasFluidWork) &&
             !mImpl->passDispatcher.clearSoftConstraintState(
                 computeBackend.computeContext, mImpl->sceneState, softConstraintThreadCount,
                 particleConstants))
@@ -858,7 +927,7 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
         }
 
         const bool hasAnyPositionSolveWork =
-            hasFluidWork || (hasSoftInternalWork && softInternalIterations > 0u) ||
+            hasFluidWork || hasToolSurfaceWork || (hasSoftInternalWork && softInternalIterations > 0u) ||
             (hasSoftSoftContactWork && softContactIterations > 0u) ||
             (hasSoftRigidContactWork && softContactIterations > 0u) || hasSuturingCouplingWork ||
             hasRoutedCableWork || hasRigidParticleAttachmentWork || hasStrandRigidAttachmentWork ||
@@ -889,11 +958,13 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                     useInitialRigidContactSolve && iteration < rigidContactIterations;
                 const bool runFluidSoftSurface =
                     runFluidSolve && hasFluidSoftSurfaceWork &&
-                    iteration >= fluidIterations - fluidSurfaceCollisionIterations;
-                const bool needContactSoftApply =
-                    runSoftContacts || runSoftRigidContacts ||
+                    iteration >= fluidSurfaceCollisionBegin &&
+                    iteration < fluidSurfaceCollisionEnd;
+                const bool runFluidSoftReaction =
                     (runFluidSoftSurface && hasFluidContactReaction) ||
                     (runFluidSolve && hasFluidPressureReaction);
+                const bool needContactSoftApply =
+                    runSoftContacts || runSoftRigidContacts;
                 const bool needAttachmentApply =
                     hasRigidParticleAttachmentWork || hasStrandRigidAttachmentWork;
                 const bool needRoutedCableApply   = hasRoutedCableWork;
@@ -905,53 +976,6 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                 const bool needJointOnlyRigidConstants =
                     runBallJoints || runSphericalJoints || runHingeJoints || runSliderJoints;
 
-                if (runFluidSolve &&
-                    !mImpl->passDispatcher.buildFluidNeighborPairs(
-                        computeBackend.computeContext, mImpl->sceneState, particleConstants))
-                {
-                    CRESSIM_LOG_ERROR(
-                        "PhysicsSolver::step failed: BuildFluidNeighborPairs dispatch.");
-                    return false;
-                }
-                if (runFluidSolve &&
-                    !mImpl->passDispatcher.computeFluidDensityConstraints(
-                        computeBackend.computeContext, mImpl->sceneState, particleConstants))
-                {
-                    CRESSIM_LOG_ERROR(
-                        "PhysicsSolver::step failed: ComputeFluidDensityConstraints dispatch.");
-                    return false;
-                }
-                if (runFluidSolve &&
-                    !mImpl->passDispatcher.computeFluidDeltaPositions(
-                        computeBackend.computeContext, mImpl->sceneState, particleConstants))
-                {
-                    CRESSIM_LOG_ERROR(
-                        "PhysicsSolver::step failed: ComputeFluidDeltaPositions dispatch.");
-                    return false;
-                }
-                if (runFluidSolve &&
-                    !mImpl->passDispatcher.applyFluidDeltaPositions(
-                        computeBackend.computeContext, mImpl->sceneState, particleConstants))
-                {
-                    CRESSIM_LOG_ERROR(
-                        "PhysicsSolver::step failed: ApplyFluidDeltaPositions dispatch.");
-                    return false;
-                }
-                if (runFluidSolve &&
-                    !mImpl->passDispatcher.clampFluidBoundary(computeBackend.computeContext,
-                                                              mImpl->sceneState, particleConstants))
-                {
-                    CRESSIM_LOG_ERROR("PhysicsSolver::step failed: ClampFluidBoundary dispatch.");
-                    return false;
-                }
-                if (runFluidSoftSurface &&
-                    !mImpl->passDispatcher.solveFluidSoftSurfaceContacts(
-                        computeBackend.computeContext, mImpl->sceneState, particleConstants))
-                {
-                    CRESSIM_LOG_ERROR(
-                        "PhysicsSolver::step failed: SolveFluidSoftSurfaceContacts dispatch.");
-                    return false;
-                }
                 if (runSoftInternal && !mImpl->passDispatcher.solveSoftEdgeConstraints(
                                            computeBackend.computeContext, mImpl->sceneState,
                                            softEdgeCount, particleConstants))
@@ -968,7 +992,11 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                         "PhysicsSolver::step failed: ApplySoftEdgeCorrections dispatch.");
                     return false;
                 }
-                if (runSoftInternal && !mImpl->passDispatcher.solveStrandSegmentConstraints(
+                // Apply passes visit particles/segments, so their dispatch size can be
+                // nonzero even with no corresponding strand constraints in the scene.
+                // Gate each solve/apply pair by its actual constraint count.
+                if (runSoftInternal && strandSegmentCount > 0u &&
+                    !mImpl->passDispatcher.solveStrandSegmentConstraints(
                                            computeBackend.computeContext, mImpl->sceneState,
                                            strandSegmentCount, particleConstants))
                 {
@@ -976,7 +1004,7 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                         "PhysicsSolver::step failed: SolveStrandSegmentConstraints dispatch.");
                     return false;
                 }
-                if (runSoftInternal &&
+                if (runSoftInternal && strandSegmentCount > 0u &&
                     !mImpl->passDispatcher.applyStrandSegmentCorrections(
                         computeBackend.computeContext, mImpl->sceneState,
                         std::max(particleCount, strandSegmentCount), particleConstants))
@@ -1001,7 +1029,8 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                         "PhysicsSolver::step failed: ApplySoftBendCorrections dispatch.");
                     return false;
                 }
-                if (runSoftInternal && !mImpl->passDispatcher.solveStrandJointConstraints(
+                if (runSoftInternal && strandJointCount > 0u &&
+                    !mImpl->passDispatcher.solveStrandJointConstraints(
                                            computeBackend.computeContext, mImpl->sceneState,
                                            strandJointCount, particleConstants))
                 {
@@ -1009,7 +1038,8 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                         "PhysicsSolver::step failed: SolveStrandJointConstraints dispatch.");
                     return false;
                 }
-                if (runSoftInternal && !mImpl->passDispatcher.applyStrandJointCorrections(
+                if (runSoftInternal && strandJointCount > 0u &&
+                    !mImpl->passDispatcher.applyStrandJointCorrections(
                                            computeBackend.computeContext, mImpl->sceneState,
                                            strandSegmentCount, particleConstants))
                 {
@@ -1017,7 +1047,8 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                         "PhysicsSolver::step failed: ApplyStrandJointCorrections dispatch.");
                     return false;
                 }
-                if (runSoftInternal && !mImpl->passDispatcher.solveStrandDistanceConstraints(
+                if (runSoftInternal && strandDistanceCount > 0u &&
+                    !mImpl->passDispatcher.solveStrandDistanceConstraints(
                                            computeBackend.computeContext, mImpl->sceneState,
                                            strandDistanceCount, particleConstants))
                 {
@@ -1025,7 +1056,8 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                         "PhysicsSolver::step failed: SolveStrandDistanceConstraints dispatch.");
                     return false;
                 }
-                if (runSoftInternal && !mImpl->passDispatcher.applyStrandDistanceCorrections(
+                if (runSoftInternal && strandDistanceCount > 0u &&
+                    !mImpl->passDispatcher.applyStrandDistanceCorrections(
                                            computeBackend.computeContext, mImpl->sceneState,
                                            particleCount, particleConstants))
                 {
@@ -1259,10 +1291,107 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                         "PhysicsSolver::step failed: SyncRigidProxyParticles suturing dispatch.");
                     return false;
                 }
+                // Blood sees the accepted soft-body shape, not the tentative
+                // shape that the swept-volume safeguard may subsequently reject.
+                if (runFluidSolve && hasFluidSoftSurfaceWork && softTetCount > 0u &&
+                    !mImpl->passDispatcher.limitSoftTetMotion(
+                        computeBackend.computeContext, mImpl->sceneState, particleConstants))
+                    return false;
+                // The grid is rebuilt once per substep, outside this loop. Refresh
+                // cell ranges on the first solve; later solves only redo distance
+                // tests. No assumption about small particle displacements is needed.
+                if (runFluidSolve &&
+                    !mImpl->passDispatcher.buildFluidNeighborPairs(
+                        computeBackend.computeContext, mImpl->sceneState, particleConstants,
+                        iteration > 0u))
+                {
+                    CRESSIM_LOG_ERROR(
+                        "PhysicsSolver::step failed: BuildFluidNeighborPairs dispatch.");
+                    return false;
+                }
+                if (runFluidSolve &&
+                    !mImpl->passDispatcher.computeFluidDensityConstraints(
+                        computeBackend.computeContext, mImpl->sceneState, particleConstants))
+                {
+                    CRESSIM_LOG_ERROR(
+                        "PhysicsSolver::step failed: ComputeFluidDensityConstraints dispatch.");
+                    return false;
+                }
+                if (runFluidSolve &&
+                    !mImpl->passDispatcher.computeFluidDeltaPositions(
+                        computeBackend.computeContext, mImpl->sceneState, particleConstants))
+                {
+                    CRESSIM_LOG_ERROR(
+                        "PhysicsSolver::step failed: ComputeFluidDeltaPositions dispatch.");
+                    return false;
+                }
+                if (runFluidSolve &&
+                    !mImpl->passDispatcher.applyFluidDeltaPositions(
+                        computeBackend.computeContext, mImpl->sceneState, particleConstants))
+                {
+                    CRESSIM_LOG_ERROR(
+                        "PhysicsSolver::step failed: ApplyFluidDeltaPositions dispatch.");
+                    return false;
+                }
+                if (runFluidSolve &&
+                    !mImpl->passDispatcher.clampFluidBoundary(computeBackend.computeContext,
+                                                              mImpl->sceneState, particleConstants))
+                {
+                    CRESSIM_LOG_ERROR("PhysicsSolver::step failed: ClampFluidBoundary dispatch.");
+                    return false;
+                }
+                if (runFluidSoftSurface &&
+                    !mImpl->passDispatcher.solveFluidSoftSurfaceContacts(
+                        computeBackend.computeContext, mImpl->sceneState, particleConstants))
+                {
+                    CRESSIM_LOG_ERROR(
+                        "PhysicsSolver::step failed: SolveFluidSoftSurfaceContacts dispatch.");
+                    return false;
+                }
+                if (runFluidSoftReaction &&
+                    !mImpl->passDispatcher.applyFluidSoftSurfaceReactions(
+                        computeBackend.computeContext, mImpl->sceneState, particleConstants))
+                {
+                    CRESSIM_LOG_ERROR(
+                        "PhysicsSolver::step failed: ApplyFluidSoftSurfaceReactions dispatch.");
+                    return false;
+                }
+                if (runFluidSoftReaction &&
+                    !mImpl->passDispatcher.applyParticlePositionCorrections(
+                        computeBackend.computeContext, mImpl->sceneState, particleConstants))
+                    return false;
+                // Tool contact follows attachment/internal/fluid corrections, so
+                // those corrections cannot immediately erase the surface response.
+                if (hasToolSurfaceWork && !mImpl->passDispatcher.solveSoftToolContacts(
+                        computeBackend.computeContext,mImpl->sceneState,particleConstants,
+                        softRenderTriangleCount,iteration==0u,cacheToolCandidates)) return false;
             }
         }
 
-        if (rigidContactIterations > 0u && !useInitialRigidContactSolve &&
+        // Internal material/backing solves must not undo the rear-strip join.
+        // Reuse the edge solve/gather for a late two-way point projection. This
+        // is separate from the Jacobi material update, not a higher relaxation
+        // mixed into every internal constraint. No neighbor search is added.
+        if(hasTwoWayPointAttachments && softEdgeCount>0u) {
+            auto pointConstants=particleConstants;pointConstants.surfaceStabilizationMode=2u;
+            if(!mImpl->passDispatcher.solveSoftEdgeConstraints(computeBackend.computeContext,
+                    mImpl->sceneState,softEdgeCount,pointConstants) ||
+               !mImpl->passDispatcher.applySoftEdgeCorrections(computeBackend.computeContext,
+                    mImpl->sceneState,pointConstants)) {
+                CRESSIM_LOG_ERROR("PhysicsSolver::step failed: Final point attachments.");
+                return false;
+            }
+        }
+        // All gravity, contact, attachment and internal corrections have now
+        // proposed a position. Limit the complete motion before deriving velocity.
+        // The previous-position buffer still holds the valid substep start.
+        if (softTetCount > 0u && !mImpl->passDispatcher.limitSoftTetMotion(
+                computeBackend.computeContext, mImpl->sceneState, particleConstants))
+        {
+            CRESSIM_LOG_ERROR("PhysicsSolver::step failed: LimitSoftTetMotion dispatch.");
+            return false;
+        }
+        if (!kinematicBoundaries && rigidContactIterations > 0u && !useInitialRigidContactSolve &&
             !mImpl->passDispatcher.resetRigidContactVelocityAggregates(
                 computeBackend.computeContext, mImpl->sceneState, constants))
         {
@@ -1283,13 +1412,16 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
             CRESSIM_LOG_ERROR("PhysicsSolver::step failed: UpdateParticleVelocities dispatch.");
             return false;
         }
-        if (hasFluidWork &&
-            !mImpl->passDispatcher.projectFluidBoundaryVelocities(
-                computeBackend.computeContext, mImpl->sceneState, particleConstants))
+        // Residual separation is position-only: velocities above retain the
+        // real pressure/contact response, not a kick from this final repair.
+        if (hasFluidSoftSurfaceWork && hasFluidWork)
         {
-            CRESSIM_LOG_ERROR(
-                "PhysicsSolver::step failed: ProjectFluidBoundaryVelocities dispatch.");
-            return false;
+            auto separationConstants = particleConstants;
+            separationConstants.surfaceStabilizationMode = 2u;
+            for (unsigned round = 0; round < 2; ++round)
+                if (!mImpl->passDispatcher.solveFluidSoftSurfaceContacts(
+                        computeBackend.computeContext, mImpl->sceneState, separationConstants))
+                    return false;
         }
         const bool needsPostUpdateFluidNeighbors =
             (hasFluidWork && hasFluidVorticity) || (hasFluidParticles && finalSubstep);
@@ -1341,27 +1473,54 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
                 "PhysicsSolver::step failed: SolveParticleRigidContactVelocities dispatch.");
             return false;
         }
-        if (!mImpl->passDispatcher.skinSoftRenderVertices(
+        // Reuse the last fluid-neighbor list and recheck current distances in
+        // the smoothing shader. No additional neighborhood search is needed.
+        if (hasFluidWork && hasFluidViscosity &&
+            !mImpl->passDispatcher.computeFluidVelocitySmoothing(
+                computeBackend.computeContext, mImpl->sceneState, particleConstants))
+        {
+            CRESSIM_LOG_ERROR("PhysicsSolver::step failed: ComputeFluidVelocitySmoothing dispatch.");
+            return false;
+        }
+        if (hasFluidSoftSurfaceWork &&
+            !mImpl->passDispatcher.solveFluidSoftSurfaceVelocities(
+                computeBackend.computeContext, mImpl->sceneState, particleConstants))
+        {
+            CRESSIM_LOG_ERROR("PhysicsSolver::step failed: SolveFluidSoftSurfaceVelocities dispatch.");
+            return false;
+        }
+        // Enforce rigid boundaries last too, since smoothing can alter velocity
+        // at both rigid and deformable walls.
+        if (hasFluidBoundaryWork &&
+            !mImpl->passDispatcher.projectFluidBoundaryVelocities(
+                computeBackend.computeContext, mImpl->sceneState, particleConstants))
+        {
+            CRESSIM_LOG_ERROR("PhysicsSolver::step failed: ProjectFluidBoundaryVelocities dispatch.");
+            return false;
+        }
+        // These buffers are consumed by drawing, never by the intervening
+        // physics substeps. Build only the final shape/normals/drawing bounds.
+        if (finalSubstep && !mImpl->passDispatcher.skinSoftRenderVertices(
                 computeBackend.computeContext, mImpl->sceneState,
                 static_cast<std::uint32_t>(softRenderData.vertexBindings.size())))
         {
             CRESSIM_LOG_ERROR("PhysicsSolver::step failed: SkinSoftRenderVertices dispatch.");
             return false;
         }
-        if (!mImpl->passDispatcher.updateSoftTriangleNormals(
+        if (finalSubstep && !mImpl->passDispatcher.updateSoftTriangleNormals(
                 computeBackend.computeContext, mImpl->sceneState, softRenderTriangleCount))
         {
             CRESSIM_LOG_ERROR("PhysicsSolver::step failed: UpdateSoftTriangleNormals dispatch.");
             return false;
         }
-        if (!mImpl->passDispatcher.updateSoftRenderNormals(
+        if (finalSubstep && !mImpl->passDispatcher.updateSoftRenderNormals(
                 computeBackend.computeContext, mImpl->sceneState,
                 static_cast<std::uint32_t>(softRenderData.fallbackNormals.size())))
         {
             CRESSIM_LOG_ERROR("PhysicsSolver::step failed: UpdateSoftRenderNormals dispatch.");
             return false;
         }
-        if (!mImpl->passDispatcher.updateSoftBodyBounds(computeBackend.computeContext,
+        if (finalSubstep && !mImpl->passDispatcher.updateSoftBodyBounds(computeBackend.computeContext,
                                                         mImpl->sceneState, world.softBodyCount(),
                                                         softBodyBoundsChunkCount))
         {
@@ -1377,7 +1536,7 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
 
         const std::uint32_t rigidVelocityIterations =
             std::max(rigidContactIterations, rigidJointIterations);
-        if (rigidVelocityIterations > 0u &&
+        if (!kinematicBoundaries && rigidVelocityIterations > 0u &&
             !mImpl->passDispatcher.solveRigidContactVelocities(
                 computeBackend.computeContext, mImpl->sceneState, rigidBodyCount,
                 rigidContactIterations, rigidJointIterations, constants))
@@ -1431,6 +1590,18 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
     }
 
     return true;
+}
+
+bool PhysicsSolver::readbackParticleStateBlocking(PhysicsWorld &world)
+{
+    if (!mImpl->mInitialized) return false;
+    gpu::GpuComputeBackendContext backend{};
+    if (!mImpl->mDevice.tryGetPhysicsBackendContext(backend) ||
+        backend.computeContext == nullptr) return false;
+    const auto count = static_cast<std::uint32_t>(world.particles().size());
+    if (mImpl->sceneState.sceneView().soft.particles.count < count) return false;
+    return mImpl->sceneState.readbackPredictedParticleStateBlocking(
+        backend.computeContext, world, count);
 }
 
 bool PhysicsSolver::validateGpuMetaBlocking()
@@ -1536,7 +1707,8 @@ void PhysicsSolver::setFluidSimulationEnabled(bool enabled) noexcept
 
 PhysicsGpuSceneView PhysicsSolver::gpuSceneView() const noexcept
 {
-    return mImpl != nullptr ? mImpl->sceneState.sceneView() : PhysicsGpuSceneView{};
+    auto view = mImpl != nullptr ? mImpl->sceneState.sceneView() : PhysicsGpuSceneView{};
+    return view;
 }
 
 const gpu::SharedExportBuffer *PhysicsSolver::softPositionsInvMassSharedBuffer() const noexcept

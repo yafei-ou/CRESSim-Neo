@@ -1,3 +1,4 @@
+#include "physics_soft_surface_material.hlsli"
 #include "physics_particle_dispatch_constants.hlsli"
 #include "physics_particle_grid.hlsli"
 #include "physics_base.hlsli"
@@ -5,7 +6,7 @@
 CRESSIM_STRUCTURED_BUFFER(float4, g_ParticlePositionsInvMass);
 CRESSIM_STRUCTURED_BUFFER(uint, g_ParticleOwningSoftBodyIndices);
 CRESSIM_STRUCTURED_BUFFER(uint4, g_FluidSurfaceTriangles);
-CRESSIM_STRUCTURED_BUFFER(float4, g_FluidSurfaceBodyParams);
+CRESSIM_STRUCTURED_BUFFER(GpuFluidSurfaceBodyParams, g_FluidSurfaceBodyParams);
 CRESSIM_STRUCTURED_BUFFER(uint, g_FluidSurfaceGridBucketOffsets);
 CRESSIM_RW_STRUCTURED_BUFFER(uint, g_FluidSurfaceGridBucketWriteCounts);
 CRESSIM_RW_STRUCTURED_BUFFER(uint, g_FluidSurfaceGridTriangleIndices);
@@ -29,7 +30,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     const uint softBodyIndex =
         CRESSIM_SB_LOAD(g_ParticleOwningSoftBodyIndices, surfaceTriangle.x);
     if (softBodyIndex == 0xffffffffu ||
-        CRESSIM_SB_LOAD(g_FluidSurfaceBodyParams, softBodyIndex).x <= 0.5)
+        CRESSIM_SB_LOAD(g_FluidSurfaceBodyParams, softBodyIndex).collision.x <= 0.5)
     {
         return;
     }

@@ -1,5 +1,6 @@
 #include "physics_particle_dispatch_constants.hlsli"
 #include "physics_particle_types.hlsli"
+#include "physics_soft_surface_material.hlsli"
 #include "physics_particle_grid.hlsli"
 #include "physics_rigid_broad_phase_types.hlsli"
 
@@ -11,6 +12,8 @@ CRESSIM_STRUCTURED_BUFFER(float4, g_ParticlePositionsInvMass);
 CRESSIM_STRUCTURED_BUFFER(float, g_ParticleRadii);
 CRESSIM_STRUCTURED_BUFFER(uint4, g_ParticleBroadPhaseMetadata);
 CRESSIM_STRUCTURED_BUFFER(uint, g_ParticleKinds);
+CRESSIM_STRUCTURED_BUFFER(uint, g_ParticleOwningSoftBodyIndices);
+CRESSIM_STRUCTURED_BUFFER(GpuFluidSurfaceBodyParams, g_FluidSurfaceBodyParams);
 CRESSIM_STRUCTURED_BUFFER(uint, g_ParticleAdjacencyOffsets);
 CRESSIM_STRUCTURED_BUFFER(uint, g_ParticleAdjacencyCounts);
 CRESSIM_STRUCTURED_BUFFER(uint, g_ParticleAdjacencyIndices);

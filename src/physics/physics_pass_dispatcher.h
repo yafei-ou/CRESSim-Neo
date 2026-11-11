@@ -3,6 +3,7 @@
 
 #include "physics/physics_scene_gpu_state.h"
 #include "physics/rigid_body_common.h"
+#include "physics/constant_upload_cache.h"
 
 #include "gpu/gpu_compute_pass.h"
 #include "gpu/shader_source_provider.h"
@@ -20,7 +21,8 @@ namespace cressim::neo::physics
 class PhysicsPassDispatcher
 {
 public:
-    bool initialize(gpu::GpuDevice &device, std::uint32_t physicsContextId);
+    bool initialize(gpu::GpuDevice &device, std::uint32_t physicsContextId,
+                    bool reuseConstantUploads = false);
     bool updateSolverConfig(Diligent::IDeviceContext *computeContext,
                             const GpuPhysicsSolverConfig &config);
 
@@ -163,6 +165,9 @@ public:
     bool applySoftTetCorrections(Diligent::IDeviceContext *computeContext,
                                  const PhysicsSceneGpuState &sceneState,
                                  const GpuParticleDispatchConstants &constants);
+    bool limitSoftTetMotion(Diligent::IDeviceContext *computeContext,
+                            const PhysicsSceneGpuState &sceneState,
+                            const GpuParticleDispatchConstants &constants);
     bool solveStrandSegmentConstraints(Diligent::IDeviceContext *computeContext,
                                        const PhysicsSceneGpuState &sceneState,
                                        std::uint32_t strandSegmentCount,
@@ -200,6 +205,12 @@ public:
     bool applyParticlePositionCorrections(Diligent::IDeviceContext *computeContext,
                                           const PhysicsSceneGpuState &sceneState,
                                           const GpuParticleDispatchConstants &constants);
+    bool solveSoftToolContacts(Diligent::IDeviceContext *context,
+                              const PhysicsSceneGpuState &scene, GpuParticleDispatchConstants constants,
+        std::uint32_t triangleCount, bool clearFirst, bool useCandidates = false);
+    bool buildSoftToolCandidates(Diligent::IDeviceContext *context,
+        const PhysicsSceneGpuState &scene, GpuParticleDispatchConstants constants,
+        std::uint32_t triangleCount, float padding);
     bool updateParticleVelocities(Diligent::IDeviceContext *computeContext,
                                   const PhysicsSceneGpuState &sceneState,
                                   std::uint32_t particleCount,
@@ -207,9 +218,12 @@ public:
     bool computeFluidDensityConstraints(Diligent::IDeviceContext *computeContext,
                                         const PhysicsSceneGpuState &sceneState,
                                         const GpuParticleDispatchConstants &constants);
+    // Reuse only after a fresh call against the same sorted grid/particle entries.
+    // Positions may move: membership and distance tests are still evaluated anew.
     bool buildFluidNeighborPairs(Diligent::IDeviceContext *computeContext,
                                  const PhysicsSceneGpuState &sceneState,
-                                 const GpuParticleDispatchConstants &constants);
+                                 const GpuParticleDispatchConstants &constants,
+                                 bool reuseCellRanges = false);
     bool computeFluidDeltaPositions(Diligent::IDeviceContext *computeContext,
                                     const PhysicsSceneGpuState &sceneState,
                                     const GpuParticleDispatchConstants &constants);
@@ -225,9 +239,24 @@ public:
     bool solveFluidSoftSurfaceContacts(Diligent::IDeviceContext *computeContext,
                                        const PhysicsSceneGpuState &sceneState,
                                        const GpuParticleDispatchConstants &constants);
+    bool clearFluidSoftSurfaceReactions(Diligent::IDeviceContext *computeContext,
+                                        const PhysicsSceneGpuState &sceneState,
+                                        const GpuParticleDispatchConstants &constants);
+    bool applyFluidSoftSurfaceReactions(Diligent::IDeviceContext *computeContext,
+                                        const PhysicsSceneGpuState &sceneState,
+                                        const GpuParticleDispatchConstants &constants);
     bool projectFluidBoundaryVelocities(Diligent::IDeviceContext *computeContext,
                                         const PhysicsSceneGpuState &sceneState,
                                         const GpuParticleDispatchConstants &constants);
+    bool computeFluidVelocitySmoothing(Diligent::IDeviceContext *computeContext,
+                                  const PhysicsSceneGpuState &sceneState,
+                                  const GpuParticleDispatchConstants &constants);
+    bool solveFluidSoftSurfaceVelocities(Diligent::IDeviceContext *computeContext,
+                                  const PhysicsSceneGpuState &sceneState,
+                                  const GpuParticleDispatchConstants &constants);
+    bool applyParticleVelocityCorrections(Diligent::IDeviceContext *computeContext,
+                                  const PhysicsSceneGpuState &sceneState,
+                                  const GpuParticleDispatchConstants &constants);
     bool computeFluidVorticity(Diligent::IDeviceContext *computeContext,
                                const PhysicsSceneGpuState &sceneState,
                                const GpuParticleDispatchConstants &constants);
@@ -517,6 +546,8 @@ private:
     gpu::GpuComputePass mApplySoftEdgeCorrectionsPass;
     gpu::GpuComputePass mApplySoftBendCorrectionsPass;
     gpu::GpuComputePass mApplySoftTetCorrectionsPass;
+    gpu::GpuComputePass mComputeSoftMotionLimitsPass;
+    gpu::GpuComputePass mApplySoftMotionLimitsPass;
     gpu::GpuComputePass mSolveStrandSegmentConstraintsPass;
     gpu::GpuComputePass mApplyStrandSegmentCorrectionsPass;
     gpu::GpuComputePass mSolveStrandJointConstraintsPass;
@@ -526,6 +557,11 @@ private:
     gpu::GpuComputePass mApplyStrandDistanceCorrectionsPass;
     gpu::GpuComputePass mSolveParticleExplicitContactsPass;
     gpu::GpuComputePass mSolveParticleRigidContactsPass;
+    gpu::GpuComputePass mSolveSoftToolContactsPass;
+    gpu::GpuComputePass mBuildSoftToolCandidatesPass;
+    gpu::GpuComputePass mPrepareSoftToolCandidateArgsPass;
+    gpu::GpuComputePass mSolveSoftToolCandidateContactsPass;
+    gpu::GpuComputePass mApplySoftToolContactsPass;
     gpu::GpuComputePass mApplyParticlePositionCorrectionsPass;
     gpu::GpuComputePass mUpdateParticleVelocitiesPass;
     gpu::GpuComputePass mBuildFluidNeighborPairsPass;
@@ -539,6 +575,11 @@ private:
     gpu::GpuComputePass mFindFluidSoftSurfaceNeighborsPass;
     gpu::GpuComputePass mSolveFluidSoftSurfaceContactsPass;
     gpu::GpuComputePass mProjectFluidBoundaryVelocitiesPass;
+    gpu::GpuComputePass mClearFluidSoftSurfaceReactionsPass;
+    gpu::GpuComputePass mApplyFluidSoftSurfaceReactionsPass;
+    gpu::GpuComputePass mComputeFluidVelocitySmoothingPass;
+    gpu::GpuComputePass mApplyFluidVelocitySmoothingPass;
+    gpu::GpuComputePass mSolveFluidSoftSurfaceVelocitiesPass;
     gpu::GpuComputePass mComputeFluidVorticityPass;
     gpu::GpuComputePass mApplyFluidVorticityConfinementPass;
     gpu::GpuComputePass mBuildFluidRenderAnisotropyPass;
@@ -563,6 +604,8 @@ private:
     gpu::GpuComputePass mRadixClassifyPass;
     gpu::GpuComputePass mRadixFinalizePass;
     gpu::GpuComputePass mRadixScatterPass;
+    gpu::GpuComputePass mRadix4HistogramPass;
+    gpu::GpuComputePass mRadix4ScatterPass;
     gpu::GpuComputePass mBvhHierarchyPass;
     gpu::GpuComputePass mBvhBoundingBoxesPass;
     gpu::GpuComputePass mCountPairsPass;
@@ -609,6 +652,13 @@ private:
     Diligent::RefCntAutoPtr<Diligent::IBuffer> mRadixConstantsBuffer;
     Diligent::RefCntAutoPtr<Diligent::IBuffer> mBroadPhaseBuildConstantsBuffer;
     Diligent::RefCntAutoPtr<Diligent::IBuffer> mBroadPhaseReductionConstantsBuffer;
+    Diligent::IRenderDevice *mToolCandidateDevice = nullptr;
+    Diligent::RefCntAutoPtr<Diligent::IBuffer> mSoftToolCandidatePairs;
+    Diligent::RefCntAutoPtr<Diligent::IBuffer> mSoftToolCandidateArgs;
+    Diligent::RefCntAutoPtr<Diligent::IBuffer> mSoftToolCandidatePaddingBuffer;
+    std::uint64_t mSoftToolCandidateCapacity = 0u;
+    bool mReuseConstantUploads = false;
+    ConstantUploadCache mConstantUploads;
 };
 
 } // namespace cressim::neo::physics

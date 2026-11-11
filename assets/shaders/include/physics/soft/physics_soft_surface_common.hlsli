@@ -4,6 +4,8 @@
 // Seven points cover the interior of every deforming surface triangle.  Each
 // fluid particle retains only its sixteen closest points, which bounds both
 // memory use and per-iteration work.
+// Local sample 7 retains a whole contact triangle without a density sample.
+static const uint kFluidSoftContactOnlySample = 7u;
 static const uint kFluidSoftSamplesPerTriangle = 7u;
 static const uint kMaxFluidSoftSamplesPerParticle = 16u;
 
@@ -34,19 +36,22 @@ float3 FluidSoftSurfaceSamplePosition(float3 a, float3 b, float3 c, uint sampleI
     return a * weights.x + b * weights.y + c * weights.z;
 }
 
-uint PackFluidSoftSurfaceSample(uint softBodyIndex, uint sampleIndex)
+// The low three bits identify one of the seven samples. The remaining bits keep
+// the source triangle so later fluid passes can reuse this lookup instead of
+// searching the complete deforming surface again.
+uint PackFluidSoftSurfaceSample(uint triangleIndex, uint sampleIndex)
 {
-    return (softBodyIndex << 8u) | (sampleIndex & 0xffu);
+    return (triangleIndex << 3u) | (sampleIndex & 0x7u);
 }
 
-uint FluidSoftSurfaceSampleBodyIndex(uint packedSample)
+uint FluidSoftSurfaceSampleTriangleIndex(uint packedSample)
 {
-    return packedSample >> 8u;
+    return packedSample >> 3u;
 }
 
 uint FluidSoftSurfaceSampleLocalIndex(uint packedSample)
 {
-    return packedSample & 0xffu;
+    return packedSample & 0x7u;
 }
 
 float FluidSoftSurfaceSampleWeight(float3 a, float3 b, float3 c, float smoothingRadius)

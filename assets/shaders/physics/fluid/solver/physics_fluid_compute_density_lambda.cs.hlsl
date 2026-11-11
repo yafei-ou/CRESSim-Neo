@@ -100,12 +100,14 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                                                  surfaceTension, density, surfaceNormal);
 
     const uint softSampleBase = particleIndex * kMaxFluidSoftSamplesPerParticle;
-    [unroll]
+    [loop]
     for (uint sampleSlot = 0u; sampleSlot < kMaxFluidSoftSamplesPerParticle; ++sampleSlot)
     {
         const uint4 softSample =
             CRESSIM_SB_LOAD(g_FluidSoftSurfaceSampleRefs, softSampleBase + sampleSlot);
-        if (softSample.x == 0xffffffffu || softSample.x >= particleCount ||
+        const uint localSample = FluidSoftSurfaceSampleLocalIndex(softSample.w);
+        if (localSample == kFluidSoftContactOnlySample ||
+            softSample.x == 0xffffffffu || softSample.x >= particleCount ||
             softSample.y >= particleCount || softSample.z >= particleCount)
         {
             continue;
@@ -113,7 +115,6 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         const float3 a = CRESSIM_SB_LOAD(g_ParticlePositionsInvMass, softSample.x).xyz;
         const float3 b = CRESSIM_SB_LOAD(g_ParticlePositionsInvMass, softSample.y).xyz;
         const float3 c = CRESSIM_SB_LOAD(g_ParticlePositionsInvMass, softSample.z).xyz;
-        const uint localSample = FluidSoftSurfaceSampleLocalIndex(softSample.w);
         const float3 samplePosition =
             FluidSoftSurfaceSamplePosition(a, b, c, localSample);
         const float3 separation = selfPosition - samplePosition;

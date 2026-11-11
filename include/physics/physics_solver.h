@@ -132,6 +132,11 @@ struct PhysicsSolverDesc
         0; ///< Soft-body internal constraint iterations (0 uses defaultIterations).
     std::uint32_t softContactIterations =
         0; ///< Soft-body contact iterations (0 uses defaultIterations).
+    float toolSurfaceCandidatePadding = 0.0f; ///< Optional conservative distance around a
+        ///< tool and soft surface when reusing nearby triangle pairs across a substep;
+        ///< zero retains the uncached collision path.
+    bool reserveSoftTopologyGrowth = false; ///< Reserve modest GPU buffer headroom for scenes
+        ///< that can add soft-body points while running; does not add simulation work.
     std::uint32_t rigidJointIterations =
         0; ///< Rigid joint constraint iterations (0 uses defaultIterations).
     std::uint32_t rigidRigidContactIterations =
@@ -187,6 +192,10 @@ public:
     /// most recent step.
     /// @return False before initialization or when no physics GPU backend is available.
     bool validateGpuMetaBlocking();
+
+    /// @brief Copies current particle positions and velocities to the CPU on demand.
+    /// Use only for rare topology edits such as a scissor cut; normal frames do not read back.
+    bool readbackParticleStateBlocking(PhysicsWorld &world);
 
     /// @brief Sets the global gravitational acceleration vector.
     /// @param gravity 3D gravity vector (m/s^2).

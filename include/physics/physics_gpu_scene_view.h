@@ -156,6 +156,7 @@ struct PhysicsGpuParticleBufferView
         nullptr; ///< GPU buffer of flattened neighbor particle indices.
     Diligent::IBuffer *fluidSurfaceNormalConstraintsBuffer =
         nullptr; ///< GPU buffer of fluid surface normal constraints.
+    Diligent::IBuffer *fluidRenderOffsetsBuffer = nullptr; ///< Visual-only tissue contact offset.
     Diligent::IBuffer *fluidAnisotropy1Buffer =
         nullptr; ///< GPU buffer of fluid surface anisotropy tensor column 1.
     Diligent::IBuffer *fluidAnisotropy2Buffer =
@@ -209,7 +210,7 @@ struct PhysicsGpuSoftSceneView
     Diligent::IBuffer *fluidSurfaceTrianglesBuffer =
         nullptr; ///< GPU buffer of deforming surface triangle particle indices.
     Diligent::IBuffer *fluidSurfaceBodyParamsBuffer =
-        nullptr; ///< Per-soft-body surface-collision enabled flag and reaction scale.
+        nullptr; ///< Two float4s/body: collision flags/scales, then cloth drag/adhesion/range/reserved.
     std::uint32_t softBodyCount           = 0; ///< Total soft bodies in the scene.
     std::uint32_t edgeCount               = 0; ///< Number of deformable edge constraints.
     std::uint32_t bendCount               = 0; ///< Number of deformable bending constraints.
@@ -221,7 +222,9 @@ struct PhysicsGpuSoftSceneView
     std::uint32_t suturingPathHeaderCount = 0; ///< Number of active suturing path headers.
     std::uint32_t suturingPathNodeCount   = 0; ///< Number of generated suturing path nodes.
     std::uint32_t fluidSurfaceTriangleCount =
-        0; ///< Number of triangles available to experimental fluid-surface collision.
+        0; ///< Number of triangles available to fluid-surface collision.
+    std::uint32_t surfaceTriangleCount =
+        0; ///< All soft surface triangles, independent of blood collision settings.
     std::uint64_t bindingGeneration = 0; ///< Revision counter for soft scene buffer allocations.
 };
 

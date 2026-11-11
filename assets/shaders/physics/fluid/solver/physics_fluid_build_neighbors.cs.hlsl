@@ -13,6 +13,7 @@ CRESSIM_STRUCTURED_BUFFER(uint, g_FluidMaterialIndices);
 CRESSIM_STRUCTURED_BUFFER(GpuFluidMaterial, g_FluidMaterials);
 CRESSIM_STRUCTURED_BUFFER(float4, g_FluidIterationDelta);
 CRESSIM_RW_STRUCTURED_BUFFER(uint, g_CandidateCounts);
+CRESSIM_RW_STRUCTURED_BUFFER(uint2, g_FluidNeighborCellRanges);
 
 CRESSIM_RW_STRUCTURED_BUFFER(GpuParticleCandidatePair, g_FluidNeighborPairs);
 
@@ -76,16 +77,35 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 const int targetCellX = selfEntry.cellX + dx;
                 const int targetCellY = selfEntry.cellY + dy;
                 const int targetCellZ = selfEntry.cellZ + dz;
-                const uint targetKey =
-                    ComputeParticleGridCellKey(targetCellX, targetCellY, targetCellZ);
-                const GpuParticleCellRange range = FindParticleCellRange(targetKey);
-                if (range.cellKey == kInvalidIndex)
+                // The grid and selfEntry stay fixed throughout the position solve.
+                // Cache ranges, NOT accepted particle IDs: entering/leaving neighbors
+                // still get the same distance test and ordering on every iteration.
+                // The caller refreshes all 27 ranges after each grid rebuild, and
+                // uses a fresh lookup for the post-update rendering/velocity pass.
+                // Cell-major layout gives adjacent GPU threads adjacent addresses.
+                const uint cellSlot =
+                    uint((dz + 1) * 9 + (dy + 1) * 3 + dx + 1) * particleCount + particleIndex;
+                uint2 range;
+                if (reuseFluidNeighborCells != 0u)
+                {
+                    range = CRESSIM_SB_LOAD(g_FluidNeighborCellRanges, cellSlot);
+                }
+                else
+                {
+                    const uint targetKey =
+                        ComputeParticleGridCellKey(targetCellX, targetCellY, targetCellZ);
+                    const GpuParticleCellRange found = FindParticleCellRange(targetKey);
+                    range = found.cellKey == kInvalidIndex ? uint2(0u, 0u)
+                                                          : uint2(found.startIndex, found.endIndex);
+                    CRESSIM_SB_STORE(g_FluidNeighborCellRanges, cellSlot, range);
+                }
+                if (range.x == range.y)
                 {
                     continue;
                 }
 
                 [loop]
-                for (uint sortedIndex = range.startIndex; sortedIndex < range.endIndex; ++sortedIndex)
+                for (uint sortedIndex = range.x; sortedIndex < range.y; ++sortedIndex)
                 {
                     const GpuMortonCodeElement keyEntry =
                         CRESSIM_SB_LOAD(g_SortedParticleBroadPhaseKeys, sortedIndex);

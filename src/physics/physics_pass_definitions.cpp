@@ -121,6 +121,10 @@ constexpr Diligent::ShaderResourceVariableDesc kBuildParticleCellRangesVars[] = 
 };
 
 constexpr Diligent::ShaderResourceVariableDesc kCountParticleParticleCandidatePairsVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleOwningSoftBodyIndices",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSurfaceBodyParams",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleBroadPhaseEntries",
@@ -159,6 +163,10 @@ constexpr Diligent::ShaderResourceVariableDesc kFinalizeSoftCandidatePairsVars[]
 };
 
 constexpr Diligent::ShaderResourceVariableDesc kEmitParticleParticleCandidatePairsVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleOwningSoftBodyIndices",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSurfaceBodyParams",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleBroadPhaseEntries",
@@ -209,6 +217,8 @@ constexpr Diligent::ShaderResourceVariableDesc kCountParticleRigidCandidatePairs
     {Diligent::SHADER_TYPE_COMPUTE, "g_BvhNodes", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_StaticBvhNodes",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_BodyAabbs",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_ColliderBroadPhaseData",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_BodyColliderRanges",
@@ -238,6 +248,8 @@ constexpr Diligent::ShaderResourceVariableDesc kEmitParticleRigidCandidatePairsV
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_BvhNodes", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_StaticBvhNodes",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_BodyAabbs",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_ColliderBroadPhaseData",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
@@ -273,6 +285,8 @@ constexpr Diligent::ShaderResourceVariableDesc kCountFluidBoundaryCandidatePairs
     {Diligent::SHADER_TYPE_COMPUTE, "g_BvhNodes", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_StaticBvhNodes",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_BodyAabbs",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_ColliderBroadPhaseData",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_RigidBodyTypes",
@@ -301,6 +315,8 @@ constexpr Diligent::ShaderResourceVariableDesc kEmitFluidBoundaryCandidatePairsV
     {Diligent::SHADER_TYPE_COMPUTE, "g_BvhNodes", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_StaticBvhNodes",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_BodyAabbs",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_ColliderBroadPhaseData",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_RigidBodyTypes",
@@ -316,6 +332,8 @@ constexpr Diligent::ShaderResourceVariableDesc kEmitFluidBoundaryCandidatePairsV
 };
 
 constexpr Diligent::ShaderResourceVariableDesc kBuildFluidNeighborPairsVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidNeighborCellRanges",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleBroadPhaseEntries",
@@ -669,6 +687,21 @@ constexpr Diligent::ShaderResourceVariableDesc kSolveSoftBendConstraintsVars[] =
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
 };
 
+constexpr Diligent::ShaderResourceVariableDesc kComputeSoftMotionLimitsVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticlePositionsInvMass", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticlePreviousPositions", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_SoftTets", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_SoftMotionLimits", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+};
+
+constexpr Diligent::ShaderResourceVariableDesc kApplySoftMotionLimitsVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticlePositionsInvMass", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticlePreviousPositions", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_SoftMotionLimits", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+};
+
 constexpr Diligent::ShaderResourceVariableDesc kSolveSoftTetConstraintsVars[] = {
     {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
@@ -708,6 +741,8 @@ constexpr Diligent::ShaderResourceVariableDesc kApplySoftBendCorrectionsVars[] =
 };
 
 constexpr Diligent::ShaderResourceVariableDesc kApplySoftTetCorrectionsVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "g_SoftMotionLimits",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_ParticlePositionsInvMass",
@@ -819,6 +854,62 @@ constexpr Diligent::ShaderResourceVariableDesc kApplyStrandDistanceCorrectionsVa
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
 };
 
+constexpr Diligent::ShaderResourceVariableDesc kSolveSoftToolContactsVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Positions", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Previous", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Metadata", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Triangles", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Colliders", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Geometry", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_RigidPositions", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_RigidRotations", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_OldRigidPositions", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_OldRigidRotations", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Scales", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Materials", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Corrections", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Counts", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+};
+constexpr Diligent::ShaderResourceVariableDesc kBuildSoftToolCandidatesVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "ToolCandidatePadding", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Positions", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Previous", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Metadata", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Triangles", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Colliders", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Geometry", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_RigidPositions", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_RigidRotations", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_OldRigidPositions", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_OldRigidRotations", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Scales", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ToolCandidates", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+};
+constexpr Diligent::ShaderResourceVariableDesc kPrepareSoftToolCandidateArgsVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ToolCandidates", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ToolCandidateArgs", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+};
+constexpr Diligent::ShaderResourceVariableDesc kSolveSoftToolCandidateContactsVars[] = {
+    // The original narrow-phase resources, plus one compact pair list.
+    kSolveSoftToolContactsVars[0], kSolveSoftToolContactsVars[1],
+    kSolveSoftToolContactsVars[2], kSolveSoftToolContactsVars[3],
+    kSolveSoftToolContactsVars[4], kSolveSoftToolContactsVars[5],
+    kSolveSoftToolContactsVars[6], kSolveSoftToolContactsVars[7],
+    kSolveSoftToolContactsVars[8], kSolveSoftToolContactsVars[9],
+    kSolveSoftToolContactsVars[10], kSolveSoftToolContactsVars[11],
+    kSolveSoftToolContactsVars[12], kSolveSoftToolContactsVars[13],
+    kSolveSoftToolContactsVars[14],
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ToolCandidates", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+};
+constexpr Diligent::ShaderMacro kToolCandidatesMacro[] = {{"CRESSIM_TOOL_CANDIDATES", "1"}};
+constexpr Diligent::ShaderResourceVariableDesc kApplySoftToolContactsVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Positions", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Corrections", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_Counts", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+};
 constexpr Diligent::ShaderResourceVariableDesc kSolveParticleRigidContactsVars[] = {
     {Diligent::SHADER_TYPE_COMPUTE, "g_ParticlePositionsInvMass",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
@@ -998,6 +1089,8 @@ constexpr Diligent::ShaderResourceVariableDesc kApplyFluidDeltaPositionsVars[] =
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleKinds",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleOwningSoftBodyIndices",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_FluidMaterialIndices",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_FluidMaterials",
@@ -1012,7 +1105,7 @@ constexpr Diligent::ShaderResourceVariableDesc kApplyFluidDeltaPositionsVars[] =
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_FluidIterationDelta",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
-    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticlePositionCorrections",
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSoftSurfaceReactions",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
 };
 
@@ -1046,6 +1139,8 @@ constexpr Diligent::ShaderResourceVariableDesc kClampFluidBoundaryVars[] = {
 };
 
 constexpr Diligent::ShaderResourceVariableDesc kSolveFluidSoftSurfaceContactsVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidClothContactSupport",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_ParticlePositionsInvMass",
@@ -1056,19 +1151,31 @@ constexpr Diligent::ShaderResourceVariableDesc kSolveFluidSoftSurfaceContactsVar
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleOwningSoftBodyIndices",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
-    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleBroadPhaseMetadata",
-     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
-    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSurfaceTriangles",
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSoftSurfaceSampleRefs",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSurfaceBodyParams",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
-    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSurfaceGridBucketCounts",
-     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
-    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSurfaceGridBucketOffsets",
-     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
-    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSurfaceGridTriangleIndices",
-     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_FluidIterationDelta",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSoftSurfaceReactions",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+};
+
+constexpr Diligent::ShaderResourceVariableDesc kClearFluidSoftSurfaceReactionsVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSoftSurfaceReactions",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+};
+
+constexpr Diligent::ShaderResourceVariableDesc kApplyFluidSoftSurfaceReactionsVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticlePositionsInvMass",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSurfaceTriangles",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSoftSurfaceReactions",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_ParticlePositionCorrections",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
@@ -1118,6 +1225,8 @@ constexpr Diligent::ShaderResourceVariableDesc kScatterFluidSoftSurfaceGridVars[
 };
 
 constexpr Diligent::ShaderResourceVariableDesc kFindFluidSoftSurfaceNeighborsVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidClothContactSupport",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_ParticlePositionsInvMass",
@@ -1179,6 +1288,54 @@ constexpr Diligent::ShaderResourceVariableDesc kProjectFluidBoundaryVelocitiesVa
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
 };
 
+constexpr Diligent::ShaderResourceVariableDesc kComputeFluidVelocitySmoothingVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticlePositionsInvMass",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleVelocities",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleKinds",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidMaterialIndices",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidMaterials",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidNeighborCounts",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidNeighborPairs",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidVelocityState",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+};
+
+constexpr Diligent::ShaderResourceVariableDesc kSolveFluidSoftSurfaceVelocitiesVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidClothContactSupport",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticlePositionsInvMass",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleVelocities",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleRadii",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleKinds",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleOwningSoftBodyIndices",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleMaterialIndices",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleContactMaterials",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSurfaceBodyParams",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSoftSurfaceSampleRefs",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleVelocityCorrections",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+};
+
 constexpr Diligent::ShaderResourceVariableDesc kComputeFluidVorticityVars[] = {
     {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
@@ -1222,6 +1379,14 @@ constexpr Diligent::ShaderResourceVariableDesc kApplyFluidVorticityConfinementVa
 };
 
 constexpr Diligent::ShaderResourceVariableDesc kBuildFluidRenderAnisotropyVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidRenderOffsetsRW",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSoftSurfaceSampleRefs",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticleOwningSoftBodyIndices",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_FluidSurfaceBodyParams",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "PhysicsParticleDispatchConstantsBuffer",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_ParticlePositionsInvMass",
@@ -1348,6 +1513,14 @@ constexpr Diligent::ShaderResourceVariableDesc kUpdateSoftRenderNormalsVars[] = 
     {Diligent::SHADER_TYPE_COMPUTE, "g_SoftRenderVertexTriangleIndices",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_SoftRenderFallbackNormals",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_ParticlePositionsInvMass",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_SoftRenderTriangleParticleIndices",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_SoftRenderVertexBindings",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_SoftRenderTriangleRestFrames",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
     {Diligent::SHADER_TYPE_COMPUTE, "g_SoftBodyRenderNormalsRW",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
@@ -1547,6 +1720,17 @@ constexpr Diligent::ShaderResourceVariableDesc kRadixFinalizeVars[] = {
     {Diligent::SHADER_TYPE_COMPUTE, "g_RadixBitOffsets",
      Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
     {Diligent::SHADER_TYPE_COMPUTE, "g_RadixMeta", Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+};
+
+constexpr Diligent::ShaderResourceVariableDesc kRadix4ScatterVars[] = {
+    {Diligent::SHADER_TYPE_COMPUTE, "PhysicsRadixConstantsBuffer",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_MortonCodesIn",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_RadixBitOffsets",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+    {Diligent::SHADER_TYPE_COMPUTE, "g_MortonCodesOut",
+     Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
 };
 
 constexpr Diligent::ShaderResourceVariableDesc kRadixScatterVars[] = {
@@ -2527,6 +2711,20 @@ const gpu::GpuComputePassDefinition kSolveSoftBendConstraints{
     std::size(kSolveSoftBendConstraintsVars),
 };
 
+const gpu::GpuComputePassDefinition kComputeSoftMotionLimits{
+    "physics/soft/solver/physics_soft_compute_motion_limits.cs.hlsl",
+    "CRESSimNeo.Physics.ComputeSoftMotionLimits.CS",
+    "CRESSimNeo.Physics.ComputeSoftMotionLimits.PSO",
+    kComputeSoftMotionLimitsVars, std::size(kComputeSoftMotionLimitsVars),
+};
+
+const gpu::GpuComputePassDefinition kApplySoftMotionLimits{
+    "physics/soft/solver/physics_soft_apply_motion_limits.cs.hlsl",
+    "CRESSimNeo.Physics.ApplySoftMotionLimits.CS",
+    "CRESSimNeo.Physics.ApplySoftMotionLimits.PSO",
+    kApplySoftMotionLimitsVars, std::size(kApplySoftMotionLimitsVars),
+};
+
 const gpu::GpuComputePassDefinition kSolveSoftTetConstraints{
     "physics/soft/solver/physics_soft_solve_tet_constraints.cs.hlsl",
     "CRESSimNeo.Physics.SolveSoftTetConstraints.CS",
@@ -2615,6 +2813,32 @@ const gpu::GpuComputePassDefinition kApplyStrandDistanceCorrections{
     std::size(kApplyStrandDistanceCorrectionsVars),
 };
 
+const gpu::GpuComputePassDefinition kSolveSoftToolContacts{
+    "physics/soft/solver/physics_soft_solve_tool_contacts.cs.hlsl",
+    "CRESSimNeo.Physics.SolveSoftToolContacts.CS", "CRESSimNeo.Physics.SolveSoftToolContacts.PSO",
+    kSolveSoftToolContactsVars, std::size(kSolveSoftToolContactsVars),
+};
+const gpu::GpuComputePassDefinition kBuildSoftToolCandidates{
+    "physics/soft/solver/physics_soft_build_tool_candidates.cs.hlsl",
+    "CRESSimNeo.Physics.BuildSoftToolCandidates.CS", "CRESSimNeo.Physics.BuildSoftToolCandidates.PSO",
+    kBuildSoftToolCandidatesVars, std::size(kBuildSoftToolCandidatesVars),
+};
+const gpu::GpuComputePassDefinition kPrepareSoftToolCandidateArgs{
+    "physics/soft/solver/physics_soft_prepare_tool_candidate_args.cs.hlsl",
+    "CRESSimNeo.Physics.PrepareSoftToolCandidateArgs.CS", "CRESSimNeo.Physics.PrepareSoftToolCandidateArgs.PSO",
+    kPrepareSoftToolCandidateArgsVars, std::size(kPrepareSoftToolCandidateArgsVars),
+};
+const gpu::GpuComputePassDefinition kSolveSoftToolCandidateContacts{
+    "physics/soft/solver/physics_soft_solve_tool_contacts.cs.hlsl",
+    "CRESSimNeo.Physics.SolveSoftToolCandidateContacts.CS", "CRESSimNeo.Physics.SolveSoftToolCandidateContacts.PSO",
+    kSolveSoftToolCandidateContactsVars, std::size(kSolveSoftToolCandidateContactsVars),
+    kToolCandidatesMacro, std::size(kToolCandidatesMacro),
+};
+const gpu::GpuComputePassDefinition kApplySoftToolContacts{
+    "physics/soft/solver/physics_soft_apply_tool_contacts.cs.hlsl",
+    "CRESSimNeo.Physics.ApplySoftToolContacts.CS", "CRESSimNeo.Physics.ApplySoftToolContacts.PSO",
+    kApplySoftToolContactsVars, std::size(kApplySoftToolContactsVars),
+};
 const gpu::GpuComputePassDefinition kSolveParticleRigidContacts{
     "physics/particle/solver/physics_particle_rigid_solve_contacts.cs.hlsl",
     "CRESSimNeo.Physics.SolveParticleRigidContacts.CS",
@@ -2735,6 +2959,22 @@ const gpu::GpuComputePassDefinition kSolveFluidSoftSurfaceContacts{
     std::size(kSolveFluidSoftSurfaceContactsVars),
 };
 
+const gpu::GpuComputePassDefinition kClearFluidSoftSurfaceReactions{
+    "physics/fluid/solver/physics_fluid_clear_soft_surface_reactions.cs.hlsl",
+    "CRESSimNeo.Physics.ClearFluidSoftSurfaceReactions.CS",
+    "CRESSimNeo.Physics.ClearFluidSoftSurfaceReactions.PSO",
+    kClearFluidSoftSurfaceReactionsVars,
+    std::size(kClearFluidSoftSurfaceReactionsVars),
+};
+
+const gpu::GpuComputePassDefinition kApplyFluidSoftSurfaceReactions{
+    "physics/fluid/solver/physics_fluid_apply_soft_surface_reactions.cs.hlsl",
+    "CRESSimNeo.Physics.ApplyFluidSoftSurfaceReactions.CS",
+    "CRESSimNeo.Physics.ApplyFluidSoftSurfaceReactions.PSO",
+    kApplyFluidSoftSurfaceReactionsVars,
+    std::size(kApplyFluidSoftSurfaceReactionsVars),
+};
+
 const gpu::GpuComputePassDefinition kClearFluidSoftSurfaceGrid{
     "physics/fluid/solver/physics_fluid_clear_soft_surface_grid.cs.hlsl",
     "CRESSimNeo.Physics.ClearFluidSoftSurfaceGrid.CS",
@@ -2773,6 +3013,30 @@ const gpu::GpuComputePassDefinition kProjectFluidBoundaryVelocities{
     "CRESSimNeo.Physics.ProjectFluidBoundaryVelocities.PSO",
     kProjectFluidBoundaryVelocitiesVars,
     std::size(kProjectFluidBoundaryVelocitiesVars),
+};
+
+const gpu::GpuComputePassDefinition kComputeFluidVelocitySmoothing{
+    "physics/fluid/solver/physics_fluid_compute_velocity_smoothing.cs.hlsl",
+    "CRESSimNeo.Physics.ComputeFluidVelocitySmoothing.CS",
+    "CRESSimNeo.Physics.ComputeFluidVelocitySmoothing.PSO",
+    kComputeFluidVelocitySmoothingVars,
+    std::size(kComputeFluidVelocitySmoothingVars),
+};
+
+const gpu::GpuComputePassDefinition kApplyFluidVelocitySmoothing{
+    "physics/fluid/solver/physics_fluid_apply_velocity_smoothing.cs.hlsl",
+    "CRESSimNeo.Physics.ApplyFluidVelocitySmoothing.CS",
+    "CRESSimNeo.Physics.ApplyFluidVelocitySmoothing.PSO",
+    kComputeFluidVelocitySmoothingVars,
+    std::size(kComputeFluidVelocitySmoothingVars),
+};
+
+const gpu::GpuComputePassDefinition kSolveFluidSoftSurfaceVelocities{
+    "physics/fluid/solver/physics_fluid_solve_soft_surface_velocities.cs.hlsl",
+    "CRESSimNeo.Physics.SolveFluidSoftSurfaceVelocities.CS",
+    "CRESSimNeo.Physics.SolveFluidSoftSurfaceVelocities.PSO",
+    kSolveFluidSoftSurfaceVelocitiesVars,
+    std::size(kSolveFluidSoftSurfaceVelocitiesVars),
 };
 
 const gpu::GpuComputePassDefinition kComputeFluidVorticity{
@@ -2949,6 +3213,22 @@ const gpu::GpuComputePassDefinition kRadixClassify{
     "CRESSimNeo.Physics.RigidRadixClassify.PSO",
     kRadixClassifyVars,
     std::size(kRadixClassifyVars),
+};
+
+const gpu::GpuComputePassDefinition kRadix4Histogram{
+    "physics/shared/physics_radix4_histogram.cs.hlsl",
+    "CRESSimNeo.Physics.ParticleRadix4Histogram.CS",
+    "CRESSimNeo.Physics.ParticleRadix4Histogram.PSO",
+    kRadixClassifyVars,
+    std::size(kRadixClassifyVars),
+};
+
+const gpu::GpuComputePassDefinition kRadix4Scatter{
+    "physics/shared/physics_radix4_scatter.cs.hlsl",
+    "CRESSimNeo.Physics.ParticleRadix4Scatter.CS",
+    "CRESSimNeo.Physics.ParticleRadix4Scatter.PSO",
+    kRadix4ScatterVars,
+    std::size(kRadix4ScatterVars),
 };
 
 const gpu::GpuComputePassDefinition kRadixFinalize{

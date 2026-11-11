@@ -12,6 +12,7 @@ CRESSIM_STRUCTURED_BUFFER(uint4, g_ParticleBroadPhaseMetadata);
 CRESSIM_STRUCTURED_BUFFER(GpuBroadPhaseMeta, g_BroadPhaseMeta);
 CRESSIM_STRUCTURED_BUFFER(GpuBvhNode, g_BvhNodes);
 CRESSIM_STRUCTURED_BUFFER(GpuBvhNode, g_StaticBvhNodes);
+CRESSIM_STRUCTURED_BUFFER(GpuBodyAabb, g_BodyAabbs);
 CRESSIM_STRUCTURED_BUFFER(GpuColliderBroadPhaseData, g_ColliderBroadPhaseData);
 CRESSIM_STRUCTURED_BUFFER(uint2, g_BodyColliderRanges);
 CRESSIM_STRUCTURED_BUFFER(uint, g_RigidBodyTypes);
@@ -65,7 +66,25 @@ void EmitCandidatesFromBvh(bool useStaticBvh, float3 queryMin, float3 queryMax,
     {
         const uint nodeIndex = stack[--stackSize];
         GpuBvhNode node;
-        if (useStaticBvh)
+        if (kinematicBoundaryMode != 0u)
+        {
+            // Small prescribed-boundary scenes need no rigid-body BVH or sort.
+            // Narrow phase below still checks the complete collider geometry.
+            if (nodeIndex >= rigidColliderCount) continue;
+            node = (GpuBvhNode)0;
+            node.left = -1;
+            node.right = -1;
+            node.primitiveIdx = nodeIndex;
+            const GpuBodyAabb bounds = CRESSIM_SB_LOAD(g_BodyAabbs, nodeIndex);
+            node.aabbMinX = bounds.minBounds.x;
+            node.aabbMinY = bounds.minBounds.y;
+            node.aabbMinZ = bounds.minBounds.z;
+            node.aabbMaxX = bounds.maxBounds.x;
+            node.aabbMaxY = bounds.maxBounds.y;
+            node.aabbMaxZ = bounds.maxBounds.z;
+            if (nodeIndex + 1u < rigidColliderCount) stack[stackSize++] = nodeIndex + 1u;
+        }
+        else if (useStaticBvh)
         {
             node = CRESSIM_SB_LOAD(g_StaticBvhNodes, nodeIndex);
         }
@@ -157,7 +176,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     const float3 queryMax = softPosition + queryExtent;
     const GpuBroadPhaseMeta broadPhaseMeta = CRESSIM_SB_LOAD(g_BroadPhaseMeta, 0u);
 
-    if (broadPhaseMeta.activeMovingCount > 0u)
+    if (kinematicBoundaryMode == 0u && broadPhaseMeta.activeMovingCount > 0u)
     {
         EmitCandidatesFromBvh(false, queryMin, queryMax, particleKind, softEnvironment,
                               softLayer, softMask, softIndex, rigidProxyOwner,

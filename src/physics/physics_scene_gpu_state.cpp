@@ -320,7 +320,8 @@ bool PhysicsSceneGpuState::ensureCapacity(
     std::uint32_t routedCableDebugSegmentCount, std::uint32_t curveRenderCount,
     std::uint32_t curveRenderParticleIndexCount, std::uint32_t curveRenderVertexCount,
     Diligent::Uint64 sharedContextMask, const std::uint32_t *sharedQueueFamilyIndices,
-    std::uint32_t sharedQueueFamilyIndexCount, bool useNativeFloatAtomics)
+    std::uint32_t sharedQueueFamilyIndexCount, bool useNativeFloatAtomics,
+    bool reserveSoftTopologyGrowth)
 {
     const auto rigidPositionsBefore    = mPersistentRigidBodies.positionsBuffer.RawPtr();
     const auto rigidOrientationsBefore = mPersistentRigidBodies.orientationsBuffer.RawPtr();
@@ -439,6 +440,7 @@ bool PhysicsSceneGpuState::ensureCapacity(
     const auto softEdgesBefore      = mPersistentSoftTopology.edgesBuffer.RawPtr();
     const auto softBendsBefore      = mPersistentSoftTopology.bendsBuffer.RawPtr();
     const auto softTetsBefore       = mPersistentSoftTopology.tetsBuffer.RawPtr();
+    const auto softMotionLimitsBefore = mTransientState.softMotionLimitsBuffer.RawPtr();
     const auto strandSegmentsBefore = mPersistentSoftTopology.strandSegmentsBuffer.RawPtr();
     const auto strandJointsBefore   = mPersistentSoftTopology.strandJointsBuffer.RawPtr();
     const auto strandDistanceBefore =
@@ -508,6 +510,7 @@ bool PhysicsSceneGpuState::ensureCapacity(
         mPersistentParticles.environmentIndicesBuffer != nullptr &&
         mPersistentParticles.particleKindsBuffer != nullptr &&
         mPersistentParticles.ownerTypesBuffer != nullptr &&
+        mPersistentParticles.rigidContactOwnerFlagsBuffer != nullptr &&
         mPersistentParticles.ownerIndicesBuffer != nullptr &&
         mPersistentParticles.strandIdsBuffer != nullptr &&
         mPersistentParticles.strandRolesBuffer != nullptr &&
@@ -551,6 +554,7 @@ bool PhysicsSceneGpuState::ensureCapacity(
         mPersistentSoftTopology.renderVertexTriangleIndicesBuffer != nullptr &&
         mPersistentSoftTopology.renderTriangleParticleIndicesBuffer != nullptr &&
         mPersistentSoftTopology.renderTriangleNormalsBuffer != nullptr &&
+        mPersistentSoftTopology.renderTriangleRestFramesBuffer != nullptr &&
         mPersistentSoftTopology.softBodyParticleRangesBuffer != nullptr &&
         mPersistentSoftTopology.softBodyChunkRangesBuffer != nullptr &&
         mPersistentSoftTopology.softBodyBoundsChunksBuffer != nullptr &&
@@ -583,7 +587,10 @@ bool PhysicsSceneGpuState::ensureCapacity(
         mTransientState.fluidSurfaceGridBucketWriteCountsBuffer != nullptr &&
         mTransientState.fluidSurfaceGridTriangleIndicesBuffer != nullptr &&
         mTransientState.fluidSoftSurfaceSampleRefsBuffer != nullptr &&
+        mTransientState.fluidClothContactSupportBuffer != nullptr &&
+        mTransientState.fluidSoftSurfaceReactionsBuffer != nullptr &&
         mTransientState.softRadixBitFlagsBuffer != nullptr &&
+        mTransientState.softMotionLimitsBuffer != nullptr &&
         mTransientState.softRadixBitOffsetsBuffer != nullptr &&
         mTransientState.softRadixMetaBuffer != nullptr &&
         mTransientState.softNeighborMetaBuffer != nullptr &&
@@ -592,6 +599,7 @@ bool PhysicsSceneGpuState::ensureCapacity(
         mTransientState.suturingCandidateCountsBuffer != nullptr &&
         mTransientState.suturingCandidateParticlesBuffer != nullptr &&
         mTransientState.fluidNeighborPairsBuffer != nullptr &&
+        mTransientState.fluidNeighborCellRangesBuffer != nullptr &&
         mTransientState.fluidBoundaryCandidateCountsBuffer != nullptr &&
         mTransientState.fluidBoundaryCandidateOffsetsBuffer != nullptr &&
         mTransientState.fluidBoundaryCandidateRangesBuffer != nullptr &&
@@ -609,6 +617,7 @@ bool PhysicsSceneGpuState::ensureCapacity(
         mTransientState.fluidAnisotropy1Buffer != nullptr &&
         mTransientState.fluidAnisotropy2Buffer != nullptr &&
         mTransientState.fluidAnisotropy3Buffer != nullptr &&
+        mTransientState.fluidRenderOffsetsBuffer != nullptr &&
         mTransientState.fluidVorticitiesBuffer != nullptr &&
         mTransientState.softEdgeLambdasBuffer != nullptr &&
         mTransientState.strandSegmentLambdasBuffer != nullptr &&
@@ -709,43 +718,59 @@ bool PhysicsSceneGpuState::ensureCapacity(
         mReadbackParticles.neighborMetaBuffer != nullptr;
     const std::uint32_t newRigidBodyCapacity    = std::max<std::uint32_t>(bodyCount, 64u);
     const std::uint32_t newColliderCapacity     = std::max<std::uint32_t>(colliderCount, 64u);
-    const std::uint32_t newSoftParticleCapacity = std::max<std::uint32_t>(particleCount, 64u);
+    // Only scenes with live topology edits reserve the next size bucket;
+    // ordinary scenes retain their exact-sized allocations.
+    const auto softCapacity = [reserveSoftTopologyGrowth](std::uint32_t count) {
+        const std::uint32_t required = std::max<std::uint32_t>(count, 64u);
+        return reserveSoftTopologyGrowth ? nextPowerOfTwo(required) : required;
+    };
+    const std::uint32_t newSoftParticleCapacity =
+        softCapacity(particleCount);
     const std::uint32_t newFluidVisualCapacity  = std::max<std::uint32_t>(fluidCount, 1u);
     const std::uint32_t newParticleContactMaterialCapacity =
         std::max<std::uint32_t>(particleContactMaterialCount, 1u);
     const std::uint32_t newFluidMaterialCapacity = std::max<std::uint32_t>(fluidMaterialCount, 1u);
-    const std::uint32_t newSoftEdgeCapacity      = std::max<std::uint32_t>(softEdgeCount, 64u);
-    const std::uint32_t newSoftBendCapacity      = std::max<std::uint32_t>(softBendCount, 64u);
-    const std::uint32_t newSoftTetCapacity       = std::max<std::uint32_t>(softTetCount, 64u);
+    const std::uint32_t newSoftEdgeCapacity = softCapacity(softEdgeCount);
+    const std::uint32_t newSoftBendCapacity = softCapacity(softBendCount);
+    const std::uint32_t newSoftTetCapacity = softCapacity(softTetCount);
+    const std::uint32_t reserveParticleCount =
+        reserveSoftTopologyGrowth ? newSoftParticleCapacity : particleCount;
+    const std::uint32_t reserveEdgeCount =
+        reserveSoftTopologyGrowth ? newSoftEdgeCapacity : softEdgeCount;
+    const std::uint32_t reserveBendCount =
+        reserveSoftTopologyGrowth ? newSoftBendCapacity : softBendCount;
+    const std::uint32_t reserveTetCount =
+        reserveSoftTopologyGrowth ? newSoftTetCapacity : softTetCount;
     const std::uint32_t newStrandSegmentCapacity = std::max<std::uint32_t>(strandSegmentCount, 64u);
     const std::uint32_t newStrandJointCapacity   = std::max<std::uint32_t>(strandJointCount, 64u);
     const std::uint32_t newStrandDistanceCapacity =
         std::max<std::uint32_t>(strandDistanceCount, 64u);
-    const std::uint32_t newParticleBroadPhaseEntryCapacity =
-        std::max<std::uint32_t>(particleCount, 64u);
+    const std::uint32_t newParticleBroadPhaseEntryCapacity = newSoftParticleCapacity;
     const std::uint32_t newParticleCellRangeCapacity =
         nextPowerOfTwo(std::max<std::uint32_t>(newParticleBroadPhaseEntryCapacity * 2u, 64u));
     const std::uint32_t newSoftCandidatePairCapacity =
-        std::max<std::uint32_t>(particleCount * 8u, 64u);
+        std::max<std::uint32_t>(reserveParticleCount * 8u, 64u);
     const std::uint32_t newFluidBoundaryCandidatePairCapacity =
-        std::max<std::uint32_t>(particleCount * 32u, 64u);
+        std::max<std::uint32_t>(reserveParticleCount * 32u, 64u);
     // Fluid neighbors are stored in fixed per-particle slots so the solver can
     // index them directly without a scan/offset pass. This is still a heuristic
     // and may truncate in very dense scenes until we add explicit overflow
     // reporting for the fluid path.
     const std::uint32_t newMaxFluidNeighborhood = kDefaultFluidMaxNeighborhood;
     const std::uint32_t newFluidNeighborPairCapacity =
-        std::max<std::uint32_t>(particleCount * newMaxFluidNeighborhood, newMaxFluidNeighborhood);
+        std::max<std::uint32_t>(reserveParticleCount * newMaxFluidNeighborhood,
+                                newMaxFluidNeighborhood);
     const std::uint32_t newSoftScanCapacity =
         std::max(newParticleBroadPhaseEntryCapacity, newSoftCandidatePairCapacity);
     const std::uint32_t newSoftParticleAdjacencyCapacity = std::max<std::uint32_t>(
-        std::max(std::max(softEdgeCount * 2u, softBendCount * 3u), softTetCount * 12u), 64u);
+        std::max(std::max(reserveEdgeCount * 2u, reserveBendCount * 4u),
+                 reserveTetCount * 12u), 64u);
     const std::uint32_t newSoftIncidentEdgeCapacity =
-        std::max<std::uint32_t>(softEdgeCount * 2u, 64u);
+        std::max<std::uint32_t>(reserveEdgeCount * 2u, 64u);
     const std::uint32_t newSoftIncidentBendCapacity =
-        std::max<std::uint32_t>(softBendCount * 3u, 64u);
+        std::max<std::uint32_t>(reserveBendCount * 4u, 64u);
     const std::uint32_t newSoftIncidentTetCapacity =
-        std::max<std::uint32_t>(softTetCount * 4u, 64u);
+        std::max<std::uint32_t>(reserveTetCount * 4u, 64u);
     const std::uint32_t newStrandIncidentSegmentCapacity =
         std::max<std::uint32_t>(strandSegmentCount * 2u, 64u);
     const std::uint32_t newStrandIncidentJointCapacity =
@@ -754,17 +779,17 @@ bool PhysicsSceneGpuState::ensureCapacity(
         std::max<std::uint32_t>(strandJointCount * 2u, 64u);
     const std::uint32_t newStrandSegmentIncidentAttachmentCapacity =
         std::max<std::uint32_t>(strandRigidAttachmentCount, 64u);
-    const std::uint32_t newSoftRenderVertexCapacity =
-        std::max<std::uint32_t>(softRenderVertexCount, 64u);
+    const std::uint32_t newSoftRenderVertexCapacity = softCapacity(softRenderVertexCount);
     const std::uint32_t newSoftRenderTriangleIndexCapacity =
-        std::max<std::uint32_t>(softRenderTriangleIndexCount, 64u);
-    const std::uint32_t newSoftRenderTriangleCapacity =
-        std::max<std::uint32_t>(softRenderTriangleCount, 64u);
+        softCapacity(softRenderTriangleIndexCount);
+    const std::uint32_t newSoftRenderTriangleCapacity = softCapacity(softRenderTriangleCount);
     const std::uint32_t newSoftBodyRangeCapacity = std::max<std::uint32_t>(softBodyRangeCount, 64u);
     const std::uint32_t newSoftBodyBoundsChunkCapacity =
-        std::max<std::uint32_t>(softBodyBoundsChunkCount, 64u);
+        softCapacity(softBodyBoundsChunkCount);
     const std::uint32_t newSuturingPairCapacity = std::max<std::uint32_t>(suturingPairCount, 1u);
-    const std::uint32_t newSuturingParticleCapacity = std::max<std::uint32_t>(particleCount, 1u);
+    const std::uint32_t newSuturingParticleCapacity =
+        reserveSoftTopologyGrowth ? newSoftParticleCapacity
+                                  : std::max<std::uint32_t>(particleCount, 1u);
     const std::uint32_t newSuturingPathHeaderCapacity =
         std::max<std::uint32_t>(suturingPathHeaderCount, 1u);
     const std::uint32_t newSuturingPathNodeCapacity =
@@ -1103,6 +1128,10 @@ bool PhysicsSceneGpuState::ensureCapacity(
             renderDevice, "CRESSimNeo.Physics.ParticleOwnerTypes", sizeof(std::uint32_t),
             newSoftParticleCapacity, Diligent::BIND_SHADER_RESOURCE, Diligent::USAGE_DEFAULT,
             Diligent::CPU_ACCESS_NONE, contextMask, mPersistentParticles.ownerTypesBuffer) ||
+        !ensureStructuredBuffer(renderDevice, "CRESSimNeo.Physics.RigidContactOwnerFlags",
+            sizeof(std::uint32_t), newSoftParticleCapacity, Diligent::BIND_SHADER_RESOURCE,
+            Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask,
+            mPersistentParticles.rigidContactOwnerFlagsBuffer) ||
         !ensureStructuredBuffer(
             renderDevice, "CRESSimNeo.Physics.ParticleOwnerIndices", sizeof(std::uint32_t),
             newSoftParticleCapacity, Diligent::BIND_SHADER_RESOURCE, Diligent::USAGE_DEFAULT,
@@ -1304,7 +1333,7 @@ bool PhysicsSceneGpuState::ensureCapacity(
                                 Diligent::CPU_ACCESS_NONE, contextMask,
                                 mPersistentSoftTopology.renderTriangleParticleIndicesBuffer) ||
         !ensureStructuredBuffer(renderDevice, "CRESSimNeo.Physics.FluidSurfaceBodyParams",
-                                sizeof(Diligent::float4), newSoftBodyRangeCapacity,
+                                sizeof(GpuFluidSurfaceBodyParams), newSoftBodyRangeCapacity,
                                 Diligent::BIND_SHADER_RESOURCE, Diligent::USAGE_DEFAULT,
                                 Diligent::CPU_ACCESS_NONE, contextMask,
                                 mPersistentSoftTopology.fluidSurfaceBodyParamsBuffer) ||
@@ -1313,6 +1342,11 @@ bool PhysicsSceneGpuState::ensureCapacity(
                                 Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
                                 Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask,
                                 mPersistentSoftTopology.renderTriangleNormalsBuffer) ||
+        !ensureStructuredBuffer(renderDevice, "CRESSimNeo.Physics.SoftRenderTriangleRestFrames",
+                                sizeof(SoftRenderTriangleRestFrame), newSoftRenderTriangleCapacity,
+                                Diligent::BIND_SHADER_RESOURCE, Diligent::USAGE_DEFAULT,
+                                Diligent::CPU_ACCESS_NONE, contextMask,
+                                mPersistentSoftTopology.renderTriangleRestFramesBuffer) ||
         !ensureStructuredBuffer(renderDevice, "CRESSimNeo.Physics.SoftBodyParticleRanges",
                                 sizeof(GpuSoftBodyParticleRange), newSoftBodyRangeCapacity,
                                 Diligent::BIND_SHADER_RESOURCE, Diligent::USAGE_DEFAULT,
@@ -1448,6 +1482,23 @@ bool PhysicsSceneGpuState::ensureCapacity(
             Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
             Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask,
             mTransientState.fluidSoftSurfaceSampleRefsBuffer) ||
+        !ensureStructuredBuffer(
+            renderDevice, "CRESSimNeo.Physics.FluidClothContactSupport",
+            sizeof(Diligent::float4), newSoftParticleCapacity,
+            Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
+            Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask,
+            mTransientState.fluidClothContactSupportBuffer) ||
+        !ensureAtomicFloatBuffer(
+            renderDevice, "CRESSimNeo.Physics.FluidSoftSurfaceReactions",
+            newSoftRenderTriangleCapacity,
+            Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
+            Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask, useNativeFloatAtomics,
+            mTransientState.fluidSoftSurfaceReactionsBuffer) ||
+        !ensureStructuredBuffer(renderDevice, "CRESSimNeo.Physics.SoftMotionLimits",
+                                sizeof(std::uint32_t), newSoftParticleCapacity,
+                                Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
+                                Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask,
+                                mTransientState.softMotionLimitsBuffer) ||
         !ensureStructuredBuffer(renderDevice, "CRESSimNeo.Physics.SoftRadixBitFlags",
                                 sizeof(std::uint32_t), newSoftScanCapacity,
                                 Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
@@ -1495,6 +1546,11 @@ bool PhysicsSceneGpuState::ensureCapacity(
                                 Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
                                 Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask,
                                 mTransientState.fluidNeighborPairsBuffer) ||
+        !ensureStructuredBuffer(renderDevice, "CRESSimNeo.Physics.FluidNeighborCellRanges",
+                                sizeof(Diligent::uint2), newSoftParticleCapacity * 27u,
+                                Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
+                                Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask,
+                                mTransientState.fluidNeighborCellRangesBuffer) ||
         !ensureStructuredBuffer(renderDevice, "CRESSimNeo.Physics.FluidBoundaryCandidateCounts",
                                 sizeof(std::uint32_t), newSoftParticleCapacity,
                                 Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
@@ -1581,6 +1637,11 @@ bool PhysicsSceneGpuState::ensureCapacity(
                                 Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
                                 Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask,
                                 mTransientState.fluidAnisotropy3Buffer) ||
+        !ensureStructuredBuffer(renderDevice, "CRESSimNeo.Physics.FluidRenderOffsets",
+                                sizeof(Diligent::float4), newSoftParticleCapacity,
+                                Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
+                                Diligent::USAGE_DEFAULT, Diligent::CPU_ACCESS_NONE, contextMask,
+                                mTransientState.fluidRenderOffsetsBuffer) ||
         !ensureStructuredBuffer(renderDevice, "CRESSimNeo.Physics.FluidVorticities",
                                 sizeof(Diligent::float4), newSoftParticleCapacity,
                                 Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_SHADER_RESOURCE,
@@ -2323,6 +2384,7 @@ bool PhysicsSceneGpuState::ensureCapacity(
         linearVelCorrBefore != mTransientState.linearVelocityCorrectionsBuffer.RawPtr() ||
         angularVelCorrBefore != mTransientState.angularVelocityCorrectionsBuffer.RawPtr();
     const bool softBindingsChanged =
+        softMotionLimitsBefore != mTransientState.softMotionLimitsBuffer.RawPtr() ||
         softCapacityChanged ||
         particlePositionsBefore != mPersistentParticles.positionsInvMassBuffer.RawPtr() ||
         particlePreviousBefore != mPersistentParticles.previousPositionsBuffer.RawPtr() ||
@@ -2499,7 +2561,9 @@ bool PhysicsSceneGpuState::uploadWorldState(Diligent::IDeviceContext *computeCon
         mSoftTopologyUploadResetRequired ||
         mLastUploadedSoftConstraintAdjacencyRevision != softConstraintAdjacencyRevision;
 
-    if ((needsSoftParticleUpload && !uploadParticles(computeContext, particles, fluids,
+    if (((needsSoftParticleUpload || needsSoftTopologyUpload) &&
+         !uploadRigidContactOwnerFlags(computeContext, world)) ||
+        (needsSoftParticleUpload && !uploadParticles(computeContext, particles, fluids,
                                                      particleContactMaterials, fluidMaterials)) ||
         ((needsSoftTopologyUpload || needsSoftConstraintAdjacencyUpload) &&
          !uploadSoftTopology(
@@ -2595,6 +2659,7 @@ void PhysicsSceneGpuState::clearPublishedSceneCounts() noexcept
     mSuturingPathHeaderCount      = 0u;
     mSuturingPathNodeCount        = 0u;
     mFluidSurfaceTriangleCount    = 0u;
+    mSurfaceTriangleCount         = 0u;
     mCurveRenderCount             = 0u;
     mRigidParticleAttachmentCount = 0u;
     mStrandRigidAttachmentCount   = 0u;
@@ -2662,6 +2727,7 @@ void PhysicsSceneGpuState::publishSceneCounts(
         std::any_of(world.softBodySnapshot().begin(), world.softBodySnapshot().end(),
                     [](const SoftBodyState &body)
                     { return body.fluidSurfaceCollisionEnabled; });
+    mSurfaceTriangleCount = static_cast<std::uint32_t>(world.softRenderData().triangleParticleIndices.size());
     mFluidSurfaceTriangleCount =
         hasEnabledFluidSurface
             ? static_cast<std::uint32_t>(world.softRenderData().triangleParticleIndices.size())
@@ -2835,6 +2901,7 @@ bool PhysicsSceneGpuState::uploadColliderBroadPhaseRange(Diligent::IDeviceContex
         entry.collisionLayer             = colliders.collisionLayers[sourceIndex];
         entry.collisionMask              = colliders.collisionMasks[sourceIndex];
         entry.enabledFlag                = colliders.enabledFlags[sourceIndex];
+        entry.reserved1                  = colliders.softSurfaceCollisionFlags[sourceIndex];
     }
 
     computeContext->UpdateBuffer(
@@ -3182,6 +3249,31 @@ bool PhysicsSceneGpuState::uploadRigidJoints(Diligent::IDeviceContext *computeCo
     return true;
 }
 
+bool PhysicsSceneGpuState::uploadRigidContactOwnerFlags(
+    Diligent::IDeviceContext *computeContext, const PhysicsWorld &world)
+{
+    const auto &particles = world.particles();
+    const std::uint32_t count = static_cast<std::uint32_t>(particles.size());
+    // Separate packed copy for rigid contact only. Other particle passes retain
+    // the original owner types. Bodies without triangles keep point collision.
+    auto rigidContactOwnerFlags = particles.ownerTypes;
+    std::vector<bool> surfaceBodies(world.softBodySnapshot().size(), false);
+    for (const auto &face : world.softRenderData().triangleParticleIndices)
+        if (face.x < count && face.y < count && face.z < count &&
+            face.x != face.y && face.x != face.z && face.y != face.z) {
+            const auto bodyIndex = particles.ownerIndices[face.x];
+            if (bodyIndex < surfaceBodies.size()) surfaceBodies[bodyIndex] = true;
+        }
+    for (std::size_t bodyIndex = 0; bodyIndex < surfaceBodies.size(); ++bodyIndex)
+        if (surfaceBodies[bodyIndex]) {
+            const auto &body = world.softBodySnapshot()[bodyIndex];
+            for (std::uint32_t i = body.particleOffset; i < body.particleOffset + body.particleCount; ++i)
+                rigidContactOwnerFlags[i] |= 0x80000000u;
+        }
+    return updateStructuredBufferRange(computeContext, mPersistentParticles.rigidContactOwnerFlagsBuffer,
+                                       rigidContactOwnerFlags, 0u, count);
+}
+
 bool PhysicsSceneGpuState::uploadParticles(
     Diligent::IDeviceContext *computeContext, const ParticleSoAHost &particles,
     const std::vector<FluidState> &fluids,
@@ -3190,15 +3282,11 @@ bool PhysicsSceneGpuState::uploadParticles(
 {
     const std::uint32_t count = static_cast<std::uint32_t>(particles.size());
     if (count == 0u && fluids.empty() && particleContactMaterials.empty() && fluidMaterials.empty())
-    {
         return true;
-    }
 
     std::vector<Diligent::float4> fluidVisuals(fluids.size());
     for (std::size_t i = 0; i < fluids.size(); ++i)
-    {
         fluidVisuals[i] = fluids[i].visualColor;
-    }
 
     return updateStructuredBufferRange(computeContext, mPersistentParticles.positionsInvMassBuffer,
                                        particles.positionsInvMass, 0u, count) &&
@@ -3312,8 +3400,8 @@ bool PhysicsSceneGpuState::uploadSoftTopology(
          bendIndex < static_cast<std::uint32_t>(bendConstraints.size()); ++bendIndex)
     {
         const DeformableBendConstraint &bend = bendConstraints[bendIndex];
-        const std::array<std::uint32_t, 3u> particleIndices{bend.particle0, bend.particle1,
-                                                            bend.particle2};
+        const std::array<std::uint32_t, 4u> particleIndices{bend.particle0, bend.particle1,
+                                                            bend.particle2, bend.particle3};
         for (std::uint32_t slot = 0u; slot < particleIndices.size(); ++slot)
         {
             const std::uint32_t particleIndex = particleIndices[slot];
@@ -3404,7 +3492,7 @@ bool PhysicsSceneGpuState::uploadSoftTopology(
     std::vector<GpuSoftConstraintRange> particleBendRanges;
     buildConstraintAdjacencyRanges(particleCount, particleBendRefs, particleBendRanges);
     std::vector<GpuSoftIncidentBend> incidentBends;
-    incidentBends.reserve(bendConstraints.size() * 3u);
+    incidentBends.reserve(bendConstraints.size() * 4u);
     for (const auto &refs : particleBendRefs)
     {
         incidentBends.insert(incidentBends.end(), refs.begin(), refs.end());
@@ -3485,13 +3573,21 @@ bool PhysicsSceneGpuState::uploadSoftTopology(
             GpuSoftRenderVertexTriangleRange{src.start, src.count, src.reserved0, src.reserved1};
     }
 
-    std::vector<Diligent::float4> fluidSurfaceBodyParams(softBodies.size());
+    std::vector<GpuFluidSurfaceBodyParams> fluidSurfaceBodyParams(softBodies.size());
     for (std::size_t bodyIndex = 0u; bodyIndex < softBodies.size(); ++bodyIndex)
     {
         const SoftBodyState &body = softBodies[bodyIndex];
-        fluidSurfaceBodyParams[bodyIndex] =
+        fluidSurfaceBodyParams[bodyIndex].collision =
             Diligent::float4{body.fluidSurfaceCollisionEnabled ? 1.0f : 0.0f,
-                             body.fluidReactionScale, body.fluidPressureReactionScale, 0.0f};
+                             body.fluidSurfaceContactOnly ? 0.0f : body.fluidReactionScale,
+                             body.fluidSurfaceContactOnly ? 0.0f : body.fluidPressureReactionScale,
+                             static_cast<float>((body.fluidSurfaceContactOnly ? 1u : 0u) |
+                                 (body.source.kind == SoftBodySourceKind::ClothMesh ? 2u : 0u))};
+        // Surface effects are opt-in for both cloth and volumetric bodies.
+        // The shader uses the collision flags/scales for one- or two-way reaction.
+        fluidSurfaceBodyParams[bodyIndex].interaction =
+            {body.fluidSurfaceDrag, body.fluidSurfaceAdhesion,
+             body.fluidSurfaceAdhesionRange, 0.0f};
     }
 
     std::vector<GpuSoftBodyParticleRange> softBodyParticleRanges(
@@ -3602,6 +3698,10 @@ bool PhysicsSceneGpuState::uploadSoftTopology(
                computeContext, mPersistentSoftTopology.renderTriangleParticleIndicesBuffer,
                softRenderData.triangleParticleIndices, 0u,
                static_cast<std::uint32_t>(softRenderData.triangleParticleIndices.size())) &&
+           updateStructuredBufferRange(
+               computeContext, mPersistentSoftTopology.renderTriangleRestFramesBuffer,
+               softRenderData.triangleRestFrames, 0u,
+               static_cast<std::uint32_t>(softRenderData.triangleRestFrames.size())) &&
            updateStructuredBufferRange(
                computeContext, mPersistentSoftTopology.fluidSurfaceBodyParamsBuffer,
                fluidSurfaceBodyParams, 0u,
@@ -4455,6 +4555,7 @@ PhysicsGpuSceneView PhysicsSceneGpuState::sceneView() const noexcept
     view.soft.particles.fluidAnisotropy1Buffer = mTransientState.fluidAnisotropy1Buffer;
     view.soft.particles.fluidAnisotropy2Buffer = mTransientState.fluidAnisotropy2Buffer;
     view.soft.particles.fluidAnisotropy3Buffer = mTransientState.fluidAnisotropy3Buffer;
+    view.soft.particles.fluidRenderOffsetsBuffer = mTransientState.fluidRenderOffsetsBuffer;
     view.soft.particles.count                  = mSoftParticleCount;
     view.soft.particles.fluidVisualCount       = mFluidCount;
     view.soft.particles.contactMaterialCount   = mParticleContactMaterialCount;
@@ -4494,6 +4595,7 @@ PhysicsGpuSceneView PhysicsSceneGpuState::sceneView() const noexcept
     view.soft.suturingPathHeaderCount       = mSuturingPathHeaderCount;
     view.soft.suturingPathNodeCount         = mSuturingPathNodeCount;
     view.soft.fluidSurfaceTriangleCount     = mFluidSurfaceTriangleCount;
+    view.soft.surfaceTriangleCount          = mSurfaceTriangleCount;
     view.soft.bindingGeneration             = mSoftBindingGeneration;
     view.curve.descriptorsBuffer            = mPersistentCurveRender.descriptorsBuffer;
     view.curve.particleIndicesBuffer        = mPersistentCurveRender.particleIndicesBuffer;

@@ -96,6 +96,18 @@ bool IsValidParticleParticleCandidate(uint particleIndex, float3 particlePositio
         return false;
     }
 
+    // Surface-enabled tissue already collides with fluid through triangles. Reject
+    // its point contacts before counting/allocating/emitting disposable pairs.
+    const uint surfaceBody = particleKind == kParticleKindFluid
+        ? CRESSIM_SB_LOAD(g_ParticleOwningSoftBodyIndices, otherParticleIndex)
+        : (otherKind == kParticleKindFluid
+            ? CRESSIM_SB_LOAD(g_ParticleOwningSoftBodyIndices, particleIndex) : kInvalidIndex);
+    if (surfaceBody != kInvalidIndex &&
+        CRESSIM_SB_LOAD(g_FluidSurfaceBodyParams, surfaceBody).collision.x > 0.5)
+    {
+        return false;
+    }
+
     if (particleKind == kParticleKindSolid && otherKind == kParticleKindSolid &&
         ParticlePhaseGroup(particlePhase) == ParticlePhaseGroup(otherPhase))
     {

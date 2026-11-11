@@ -102,6 +102,7 @@ public:
         Diligent::RefCntAutoPtr<Diligent::IBuffer> environmentIndicesBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> particleKindsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> ownerTypesBuffer;
+        Diligent::RefCntAutoPtr<Diligent::IBuffer> rigidContactOwnerFlagsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> ownerIndicesBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> strandIdsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> strandRolesBuffer;
@@ -150,6 +151,7 @@ public:
         Diligent::RefCntAutoPtr<Diligent::IBuffer> renderVertexBindingsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> renderTriangleParticleIndicesBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> renderTriangleNormalsBuffer;
+        Diligent::RefCntAutoPtr<Diligent::IBuffer> renderTriangleRestFramesBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> softBodyParticleRangesBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> softBodyChunkRangesBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> softBodyBoundsChunksBuffer;
@@ -197,7 +199,10 @@ public:
         Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidSurfaceGridBucketWriteCountsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidSurfaceGridTriangleIndicesBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidSoftSurfaceSampleRefsBuffer;
+        Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidClothContactSupportBuffer;
+        Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidSoftSurfaceReactionsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> softRadixBitFlagsBuffer;
+        Diligent::RefCntAutoPtr<Diligent::IBuffer> softMotionLimitsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> softRadixBitOffsetsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> softRadixMetaBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> softNeighborMetaBuffer;
@@ -206,6 +211,8 @@ public:
         Diligent::RefCntAutoPtr<Diligent::IBuffer> suturingCandidateCountsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> suturingCandidateParticlesBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidNeighborPairsBuffer;
+        // 27 uint2 ranges per particle, valid only for the current particle grid.
+        Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidNeighborCellRangesBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidBoundaryCandidateCountsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidBoundaryCandidateOffsetsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidBoundaryCandidateRangesBuffer;
@@ -223,6 +230,7 @@ public:
         Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidAnisotropy1Buffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidAnisotropy2Buffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidAnisotropy3Buffer;
+        Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidRenderOffsetsBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> fluidVorticitiesBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> softEdgeLambdasBuffer;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> softBendLambdasBuffer;
@@ -394,7 +402,8 @@ public:
         std::uint32_t routedCableDebugSegmentCount, std::uint32_t curveRenderCount,
         std::uint32_t curveRenderParticleIndexCount, std::uint32_t curveRenderVertexCount,
         Diligent::Uint64 sharedContextMask, const std::uint32_t *sharedQueueFamilyIndices,
-        std::uint32_t sharedQueueFamilyIndexCount, bool useNativeFloatAtomics);
+        std::uint32_t sharedQueueFamilyIndexCount, bool useNativeFloatAtomics,
+        bool reserveSoftTopologyGrowth = false);
     bool uploadWorldState(Diligent::IDeviceContext *computeContext, PhysicsWorld &world,
                           std::uint32_t bodyCount, std::uint32_t colliderCount);
     void clearPublishedSceneCounts() noexcept;
@@ -498,6 +507,7 @@ private:
         const std::vector<StrandRigidAttachmentConstraint> &constraints);
     bool uploadRigidDistanceConstraints(Diligent::IDeviceContext *computeContext,
                                         const std::vector<RigidDistanceConstraint> &constraints);
+    bool uploadRigidContactOwnerFlags(Diligent::IDeviceContext *computeContext, const PhysicsWorld &world);
     bool uploadParticles(Diligent::IDeviceContext *computeContext, const ParticleSoAHost &particles,
                          const std::vector<FluidState> &fluids,
                          const std::vector<Diligent::float4> &particleContactMaterials,
@@ -584,6 +594,7 @@ private:
     std::uint32_t mSuturingPathHeaderCount                             = 0;
     std::uint32_t mSuturingPathNodeCount                               = 0;
     std::uint32_t mFluidSurfaceTriangleCount                           = 0;
+    std::uint32_t mSurfaceTriangleCount                                = 0;
     std::uint32_t mCurveRenderCount                                    = 0;
     std::uint32_t mRigidParticleAttachmentCount                        = 0;
     std::uint32_t mStrandRigidAttachmentCount                          = 0;

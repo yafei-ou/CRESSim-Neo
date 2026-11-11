@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
 
 namespace cressim::neo::physics
 {
@@ -74,6 +75,10 @@ bool PhysicsPassDispatcher::writeConstantsBuffer(Diligent::IDeviceContext *compu
         return false;
     }
 
+    const auto frame = computeContext->GetFrameNumber();
+    if (mReuseConstantUploads &&
+        mConstantUploads.contains(computeContext, frame, buffer, constants, constantsSize))
+        return true;
     void *mapped = nullptr;
     computeContext->MapBuffer(buffer, Diligent::MAP_WRITE, Diligent::MAP_FLAG_DISCARD, mapped);
     if (mapped == nullptr)
@@ -83,6 +88,8 @@ bool PhysicsPassDispatcher::writeConstantsBuffer(Diligent::IDeviceContext *compu
 
     std::memcpy(mapped, constants, constantsSize);
     computeContext->UnmapBuffer(buffer, Diligent::MAP_WRITE);
+    if (mReuseConstantUploads)
+        mConstantUploads.record(computeContext, frame, buffer, constants, constantsSize);
     return true;
 }
 
@@ -161,8 +168,11 @@ bool PhysicsPassDispatcher::writeBroadPhaseReductionConstants(
                                 sizeof(constants));
 }
 
-bool PhysicsPassDispatcher::initialize(gpu::GpuDevice &device, std::uint32_t physicsContextId)
+bool PhysicsPassDispatcher::initialize(gpu::GpuDevice &device, std::uint32_t physicsContextId,
+                                       bool reuseConstantUploads)
 {
+    mReuseConstantUploads = reuseConstantUploads;
+    mConstantUploads.clear();
     gpu::GpuComputeBackendContext backendContext{};
     if (!device.tryGetPhysicsBackendContext(backendContext) ||
         backendContext.renderDevice == nullptr)
@@ -172,6 +182,7 @@ bool PhysicsPassDispatcher::initialize(gpu::GpuDevice &device, std::uint32_t phy
 
     mShaderSourceProvider = gpu::ShaderSourceProvider(device.shaderSourceConfig());
     mPhysicsContextMask   = gpu::contextMaskForId(physicsContextId);
+    mToolCandidateDevice  = backendContext.renderDevice;
 
     Diligent::IShaderSourceInputStreamFactory *streamFactory =
         mShaderSourceProvider.streamFactory();
@@ -277,6 +288,8 @@ bool PhysicsPassDispatcher::initialize(gpu::GpuDevice &device, std::uint32_t phy
         !initPass(mApplySoftEdgeCorrectionsPass, kApplySoftEdgeCorrections) ||
         !initPass(mApplySoftBendCorrectionsPass, kApplySoftBendCorrections) ||
         !initPass(mApplySoftTetCorrectionsPass, kApplySoftTetCorrections) ||
+        !initPass(mComputeSoftMotionLimitsPass, kComputeSoftMotionLimits) ||
+        !initPass(mApplySoftMotionLimitsPass, kApplySoftMotionLimits) ||
         !initSolverConfigPass(mSolveStrandSegmentConstraintsPass, kSolveStrandSegmentConstraints) ||
         !initPass(mApplyStrandSegmentCorrectionsPass, kApplyStrandSegmentCorrections) ||
         !initSolverConfigPass(mSolveStrandJointConstraintsPass, kSolveStrandJointConstraints) ||
@@ -288,6 +301,11 @@ bool PhysicsPassDispatcher::initialize(gpu::GpuDevice &device, std::uint32_t phy
         !initPass(mApplyStrandDistanceCorrectionsPass, kApplyStrandDistanceCorrections) ||
         !initSolverConfigPass(mSolveParticleExplicitContactsPass, kSolveParticleExplicitContacts) ||
         !initSolverConfigPass(mSolveParticleRigidContactsPass, kSolveParticleRigidContacts) ||
+        !initPass(mSolveSoftToolContactsPass, kSolveSoftToolContacts) ||
+        !initPass(mBuildSoftToolCandidatesPass, kBuildSoftToolCandidates) ||
+        !initPass(mPrepareSoftToolCandidateArgsPass, kPrepareSoftToolCandidateArgs) ||
+        !initPass(mSolveSoftToolCandidateContactsPass, kSolveSoftToolCandidateContacts) ||
+        !initPass(mApplySoftToolContactsPass, kApplySoftToolContacts) ||
         !initPass(mApplyParticlePositionCorrectionsPass, kApplyParticlePositionCorrections) ||
         !initPass(mUpdateParticleVelocitiesPass, kUpdateParticleVelocities) ||
         !initPass(mBuildFluidNeighborPairsPass, kBuildFluidNeighborPairs) ||
@@ -300,10 +318,17 @@ bool PhysicsPassDispatcher::initialize(gpu::GpuDevice &device, std::uint32_t phy
         !initPass(mCountFluidSoftSurfaceGridPass, kCountFluidSoftSurfaceGrid) ||
         !initPass(mScatterFluidSoftSurfaceGridPass, kScatterFluidSoftSurfaceGrid) ||
         !initPass(mFindFluidSoftSurfaceNeighborsPass, kFindFluidSoftSurfaceNeighbors) ||
-        !initPass(mSolveFluidSoftSurfaceContactsPass,
-                  kSolveFluidSoftSurfaceContacts) ||
+        !initSolverConfigPass(mSolveFluidSoftSurfaceContactsPass,
+                              kSolveFluidSoftSurfaceContacts) ||
+        !initPass(mClearFluidSoftSurfaceReactionsPass,
+                  kClearFluidSoftSurfaceReactions) ||
+        !initPass(mApplyFluidSoftSurfaceReactionsPass,
+                  kApplyFluidSoftSurfaceReactions) ||
         !initSolverConfigPass(mProjectFluidBoundaryVelocitiesPass,
                               kProjectFluidBoundaryVelocities) ||
+        !initPass(mComputeFluidVelocitySmoothingPass, kComputeFluidVelocitySmoothing) ||
+        !initPass(mApplyFluidVelocitySmoothingPass, kApplyFluidVelocitySmoothing) ||
+        !initSolverConfigPass(mSolveFluidSoftSurfaceVelocitiesPass, kSolveFluidSoftSurfaceVelocities) ||
         !initPass(mComputeFluidVorticityPass, kComputeFluidVorticity) ||
         !initPass(mApplyFluidVorticityConfinementPass, kApplyFluidVorticityConfinement) ||
         !initPass(mBuildFluidRenderAnisotropyPass, kBuildFluidRenderAnisotropy) ||
@@ -329,6 +354,8 @@ bool PhysicsPassDispatcher::initialize(gpu::GpuDevice &device, std::uint32_t phy
         !initPass(mRadixClassifyPass, kRadixClassify) ||
         !initPass(mRadixFinalizePass, kRadixFinalize) ||
         !initPass(mRadixScatterPass, kRadixScatter) ||
+        !initPass(mRadix4HistogramPass, kRadix4Histogram) ||
+        !initPass(mRadix4ScatterPass, kRadix4Scatter) ||
         !initPass(mBvhHierarchyPass, kBvhHierarchy, 2u) ||
         !initPass(mBvhBoundingBoxesPass, kBvhBoundingBoxes, 2u) ||
         !initPass(mCountPairsPass, kCountPairs, 2u) ||
@@ -1118,6 +1145,11 @@ bool PhysicsPassDispatcher::buildParticleParticleCandidatePairs(
     const auto &transient = sceneState.transientBuffers();
     const auto &particles = sceneState.persistentParticles();
     const std::array countBindings{
+        gpu::GpuBufferBinding{"g_ParticleOwningSoftBodyIndices", particles.owningSoftBodyIndicesBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidSurfaceBodyParams",
+                              sceneState.persistentSoftTopology().fluidSurfaceBodyParamsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"PhysicsParticleDispatchConstantsBuffer",
                               mParticleDispatchConstantsBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
@@ -1158,6 +1190,11 @@ bool PhysicsPassDispatcher::buildParticleParticleCandidatePairs(
                               Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
     };
     const std::array emitBindings{
+        gpu::GpuBufferBinding{"g_ParticleOwningSoftBodyIndices", particles.owningSoftBodyIndicesBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidSurfaceBodyParams",
+                              sceneState.persistentSoftTopology().fluidSurfaceBodyParamsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"PhysicsParticleDispatchConstantsBuffer",
                               mParticleDispatchConstantsBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
@@ -1240,6 +1277,8 @@ bool PhysicsPassDispatcher::buildParticleRigidCandidatePairs(
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_StaticBvhNodes", transient.staticBvhBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_BodyAabbs", transient.bodyAabbsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_ColliderBroadPhaseData", persistentColliders.broadPhaseDataBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_BodyColliderRanges", bodyColliderMapping.colliderRangesBuffer,
@@ -1282,6 +1321,8 @@ bool PhysicsPassDispatcher::buildParticleRigidCandidatePairs(
         gpu::GpuBufferBinding{"g_BvhNodes", transient.bvhBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_StaticBvhNodes", transient.staticBvhBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_BodyAabbs", transient.bodyAabbsBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_ColliderBroadPhaseData", persistentColliders.broadPhaseDataBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
@@ -1345,6 +1386,8 @@ bool PhysicsPassDispatcher::buildFluidBoundaryCandidatePairs(
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_StaticBvhNodes", transient.staticBvhBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_BodyAabbs", transient.bodyAabbsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_ColliderBroadPhaseData", persistentColliders.broadPhaseDataBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_RigidBodyTypes", persistentRigid.bodyTypesBuffer,
@@ -1385,6 +1428,8 @@ bool PhysicsPassDispatcher::buildFluidBoundaryCandidatePairs(
         gpu::GpuBufferBinding{"g_BvhNodes", transient.bvhBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_StaticBvhNodes", transient.staticBvhBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_BodyAabbs", transient.bodyAabbsBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_ColliderBroadPhaseData", persistentColliders.broadPhaseDataBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
@@ -1490,7 +1535,7 @@ bool PhysicsPassDispatcher::generateParticleRigidContacts(
         gpu::GpuBufferBinding{"g_ParticleBroadPhaseMetadata",
                               softParticles.broadPhaseMetadataBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
-        gpu::GpuBufferBinding{"g_ParticleOwnerTypes", softParticles.ownerTypesBuffer,
+        gpu::GpuBufferBinding{"g_ParticleOwnerTypes", softParticles.rigidContactOwnerFlagsBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_PredictedRigidBodyPositionsInvMass",
                               transient.predictedRigidBodies.positionsBuffer,
@@ -2183,6 +2228,48 @@ bool PhysicsPassDispatcher::solveSoftTetConstraints(Diligent::IDeviceContext *co
                                                  dispatchGroupCount(softTetCount));
 }
 
+bool PhysicsPassDispatcher::limitSoftTetMotion(Diligent::IDeviceContext *computeContext,
+                                              const PhysicsSceneGpuState &sceneState,
+                                              const GpuParticleDispatchConstants &constants)
+{
+    if (constants.softTetCount == 0u || constants.particleCount == 0u) return true;
+    // Repair threatened tetrahedra before the local motion guard. Reuse tet
+    // correction scratch, with independent per-particle motion fractions.
+    auto barrierConstants = constants;
+    barrierConstants.surfaceStabilizationMode = 1u;
+    for (unsigned round = 0; round < 2; ++round)
+    {
+        barrierConstants.clearSoftMotionLimits = round == 1u ? 1u : 0u;
+        if (!solveSoftTetConstraints(computeContext, sceneState, constants.softTetCount,
+                                     barrierConstants) ||
+            !applySoftTetCorrections(computeContext, sceneState, barrierConstants))
+            return false;
+    }
+    const auto &particles = sceneState.persistentParticles();
+    // Contact/neighbor flags can remain live across solver rounds. Give motion
+    // fractions independent uint storage instead of overwriting radix scratch.
+    const auto limits = sceneState.transientBuffers().softMotionLimitsBuffer;
+    const gpu::GpuBufferBinding cb{"PhysicsParticleDispatchConstantsBuffer",
+        mParticleDispatchConstantsBuffer, Diligent::BUFFER_VIEW_SHADER_RESOURCE};
+    const gpu::GpuBufferBinding previous{"g_ParticlePreviousPositions",
+        particles.previousPositionsBuffer, Diligent::BUFFER_VIEW_SHADER_RESOURCE};
+    const std::array compute{cb, previous,
+        gpu::GpuBufferBinding{"g_ParticlePositionsInvMass", particles.positionsInvMassBuffer,
+            Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_SoftTets", sceneState.persistentSoftTopology().tetsBuffer,
+            Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_SoftMotionLimits", limits, Diligent::BUFFER_VIEW_UNORDERED_ACCESS}};
+    const std::array apply{cb, previous,
+        gpu::GpuBufferBinding{"g_ParticlePositionsInvMass", particles.positionsInvMassBuffer,
+            Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
+        gpu::GpuBufferBinding{"g_SoftMotionLimits", limits, Diligent::BUFFER_VIEW_SHADER_RESOURCE}};
+    return writeParticleDispatchConstants(computeContext, constants) &&
+        mComputeSoftMotionLimitsPass.dispatch(computeContext, kDefaultVariant, compute,
+            dispatchGroupCount(constants.softTetCount)) &&
+        mApplySoftMotionLimitsPass.dispatch(computeContext, kDefaultVariant, apply,
+            dispatchGroupCount(constants.particleCount));
+}
+
 bool PhysicsPassDispatcher::applySoftEdgeCorrections(Diligent::IDeviceContext *computeContext,
                                                      const PhysicsSceneGpuState &sceneState,
                                                      const GpuParticleDispatchConstants &constants)
@@ -2269,6 +2356,8 @@ bool PhysicsPassDispatcher::applySoftTetCorrections(Diligent::IDeviceContext *co
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_SoftTetCorrections", transient.softTetCorrectionsBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_SoftMotionLimits", transient.softMotionLimitsBuffer,
+                              Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
     };
 
     return writeParticleDispatchConstants(computeContext, constants) &&
@@ -2661,6 +2750,155 @@ bool PhysicsPassDispatcher::applyParticlePositionCorrections(
                dispatchGroupCount(constants.particleCount));
 }
 
+bool PhysicsPassDispatcher::buildSoftToolCandidates(Diligent::IDeviceContext *context,
+    const PhysicsSceneGpuState &scene, GpuParticleDispatchConstants constants,
+    std::uint32_t triangleCount, float padding)
+{
+    if (!triangleCount || !constants.rigidColliderCount || padding <= 0.f) return true;
+    const std::uint64_t capacity = std::uint64_t(triangleCount) * constants.rigidColliderCount;
+    if (capacity >= std::numeric_limits<std::uint32_t>::max() || !mToolCandidateDevice)
+        return false;
+    if (capacity > mSoftToolCandidateCapacity)
+    {
+        mSoftToolCandidatePairs.Release();
+        Diligent::BufferDesc desc{};
+        desc.Name = "CRESSimNeo.Physics.SoftToolCandidatePairs";
+        desc.Size = (capacity + 1u) * sizeof(Diligent::uint2);
+        desc.Usage = Diligent::USAGE_DEFAULT;
+        desc.BindFlags = Diligent::BIND_SHADER_RESOURCE | Diligent::BIND_UNORDERED_ACCESS;
+        desc.Mode = Diligent::BUFFER_MODE_STRUCTURED;
+        desc.ElementByteStride = sizeof(Diligent::uint2);
+        desc.ImmediateContextMask = mPhysicsContextMask;
+        mToolCandidateDevice->CreateBuffer(desc, nullptr, &mSoftToolCandidatePairs);
+        if (!mSoftToolCandidatePairs) return false;
+        mSoftToolCandidateCapacity = capacity;
+        // These are mutable Diligent variables: Set() does not replace an
+        // already-bound resource. Topology can grow inside the scene's reserve
+        // without recreating its other buffers, so refresh the three users of
+        // this dispatcher-owned allocation explicitly. Otherwise the CPU clears
+        // the new list while shaders append forever to the old allocation.
+        if (!mBuildSoftToolCandidatesPass.forceRecreateAllVariants() ||
+            !mPrepareSoftToolCandidateArgsPass.forceRecreateAllVariants() ||
+            !mSolveSoftToolCandidateContactsPass.forceRecreateAllVariants()) return false;
+    }
+    if (!mSoftToolCandidateArgs)
+    {
+        Diligent::BufferDesc desc{};
+        desc.Name = "CRESSimNeo.Physics.SoftToolCandidateArgs";
+        desc.Size = sizeof(Diligent::uint3);
+        desc.Usage = Diligent::USAGE_DEFAULT;
+        desc.BindFlags = Diligent::BIND_UNORDERED_ACCESS | Diligent::BIND_INDIRECT_DRAW_ARGS;
+        desc.Mode = Diligent::BUFFER_MODE_STRUCTURED;
+        desc.ElementByteStride = sizeof(Diligent::uint3);
+        desc.ImmediateContextMask = mPhysicsContextMask;
+        mToolCandidateDevice->CreateBuffer(desc, nullptr, &mSoftToolCandidateArgs);
+        if (!mSoftToolCandidateArgs) return false;
+    }
+    if (!mSoftToolCandidatePaddingBuffer)
+    {
+        Diligent::BufferDesc desc{};
+        desc.Name = "CRESSimNeo.Physics.SoftToolCandidatePadding";
+        desc.Size = 16u;
+        desc.Usage = Diligent::USAGE_DEFAULT;
+        desc.BindFlags = Diligent::BIND_UNIFORM_BUFFER;
+        desc.ImmediateContextMask = mPhysicsContextMask;
+        mToolCandidateDevice->CreateBuffer(desc, nullptr, &mSoftToolCandidatePaddingBuffer);
+        if (!mSoftToolCandidatePaddingBuffer) return false;
+    }
+    const Diligent::uint2 zero{0u,static_cast<std::uint32_t>(mSoftToolCandidateCapacity)};
+    const Diligent::float4 paddingData{padding,0.f,0.f,0.f};
+    context->UpdateBuffer(mSoftToolCandidatePairs,0,sizeof(zero),&zero,
+        Diligent::RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    context->UpdateBuffer(mSoftToolCandidatePaddingBuffer,0,sizeof(paddingData),&paddingData,
+        Diligent::RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+    constants.fluidSurfaceTriangleCount = triangleCount;
+    const auto &p=scene.persistentParticles(); const auto &r=scene.persistentRigidBodies();
+    const auto &t=scene.transientBuffers(); const auto &c=scene.persistentColliders();
+    const auto &s=scene.persistentSoftTopology();
+    const auto read=Diligent::BUFFER_VIEW_SHADER_RESOURCE;
+    const std::array bindings{
+        gpu::GpuBufferBinding{"PhysicsParticleDispatchConstantsBuffer",mParticleDispatchConstantsBuffer,read},
+        gpu::GpuBufferBinding{"ToolCandidatePadding",mSoftToolCandidatePaddingBuffer,read},
+        gpu::GpuBufferBinding{"g_Positions",p.positionsInvMassBuffer,read},
+        gpu::GpuBufferBinding{"g_Previous",p.previousPositionsBuffer,read},
+        gpu::GpuBufferBinding{"g_Metadata",p.broadPhaseMetadataBuffer,read},
+        gpu::GpuBufferBinding{"g_Triangles",s.renderTriangleParticleIndicesBuffer,read},
+        gpu::GpuBufferBinding{"g_Colliders",c.broadPhaseDataBuffer,read},
+        gpu::GpuBufferBinding{"g_Geometry",c.geometryDataBuffer,read},
+        gpu::GpuBufferBinding{"g_RigidPositions",t.predictedRigidBodies.positionsBuffer,read},
+        gpu::GpuBufferBinding{"g_RigidRotations",t.predictedRigidBodies.orientationsBuffer,read},
+        gpu::GpuBufferBinding{"g_OldRigidPositions",r.positionsBuffer,read},
+        gpu::GpuBufferBinding{"g_OldRigidRotations",r.orientationsBuffer,read},
+        gpu::GpuBufferBinding{"g_Scales",r.scalesBuffer,read},
+        gpu::GpuBufferBinding{"g_ToolCandidates",mSoftToolCandidatePairs,Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
+    };
+    const std::array prepareBindings{
+        gpu::GpuBufferBinding{"g_ToolCandidates",mSoftToolCandidatePairs,read},
+        gpu::GpuBufferBinding{"g_ToolCandidateArgs",mSoftToolCandidateArgs,Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
+    };
+    return writeParticleDispatchConstants(context,constants) &&
+        mBuildSoftToolCandidatesPass.dispatch(context,0,bindings,dispatchGroupCount(triangleCount),constants.rigidColliderCount) &&
+        mPrepareSoftToolCandidateArgsPass.dispatch(context,0,prepareBindings,1u);
+}
+
+bool PhysicsPassDispatcher::solveSoftToolContacts(Diligent::IDeviceContext *context,
+    const PhysicsSceneGpuState &scene, GpuParticleDispatchConstants constants,
+    std::uint32_t triangleCount, bool clearFirst, bool useCandidates)
+{
+    if (!triangleCount || !constants.rigidColliderCount) return true;
+    const auto &p=scene.persistentParticles(); const auto &t=scene.transientBuffers();
+    const auto &r=scene.persistentRigidBodies(); const auto &c=scene.persistentColliders();
+    const auto &s=scene.persistentSoftTopology();
+    const auto read=Diligent::BUFFER_VIEW_SHADER_RESOURCE;
+    const auto write=Diligent::BUFFER_VIEW_UNORDERED_ACCESS;
+    const std::array applyBindings{
+        gpu::GpuBufferBinding{"PhysicsParticleDispatchConstantsBuffer",mParticleDispatchConstantsBuffer,read},
+        gpu::GpuBufferBinding{"g_Positions",p.positionsInvMassBuffer,write},
+        gpu::GpuBufferBinding{"g_Corrections",t.softPositionCorrectionsBuffer,write},
+        gpu::GpuBufferBinding{"g_Counts",t.softVelocityCorrectionsBuffer,write},
+    };
+    if (clearFirst) {
+        constants.surfaceStabilizationMode=1;
+        if (!writeParticleDispatchConstants(context,constants) ||
+            !mApplySoftToolContactsPass.dispatch(context,kDefaultVariant,applyBindings,dispatchGroupCount(constants.particleCount))) return false;
+    }
+    constants.surfaceStabilizationMode=0;
+    constants.fluidSurfaceTriangleCount=triangleCount;
+    const std::array bindings{
+        gpu::GpuBufferBinding{"PhysicsParticleDispatchConstantsBuffer",mParticleDispatchConstantsBuffer,read},
+        gpu::GpuBufferBinding{"g_Positions",p.positionsInvMassBuffer,read},
+        gpu::GpuBufferBinding{"g_Previous",p.previousPositionsBuffer,read},
+        gpu::GpuBufferBinding{"g_Metadata",p.broadPhaseMetadataBuffer,read},
+        gpu::GpuBufferBinding{"g_Triangles",s.renderTriangleParticleIndicesBuffer,read},
+        gpu::GpuBufferBinding{"g_Colliders",c.broadPhaseDataBuffer,read},
+        gpu::GpuBufferBinding{"g_Geometry",c.geometryDataBuffer,read},
+        gpu::GpuBufferBinding{"g_RigidPositions",t.predictedRigidBodies.positionsBuffer,read},
+        gpu::GpuBufferBinding{"g_RigidRotations",t.predictedRigidBodies.orientationsBuffer,read},
+        gpu::GpuBufferBinding{"g_OldRigidPositions",r.positionsBuffer,read},
+        gpu::GpuBufferBinding{"g_OldRigidRotations",r.orientationsBuffer,read},
+        gpu::GpuBufferBinding{"g_Scales",r.scalesBuffer,read},
+        gpu::GpuBufferBinding{"g_Materials",c.materialBuffer,read},
+        gpu::GpuBufferBinding{"g_Corrections",t.softPositionCorrectionsBuffer,write},
+        gpu::GpuBufferBinding{"g_Counts",t.softVelocityCorrectionsBuffer,write},
+    };
+    if (!writeParticleDispatchConstants(context,constants)) return false;
+    if (useCandidates)
+    {
+        const std::array candidateBindings{
+            bindings[0],bindings[1],bindings[2],bindings[3],bindings[4],
+            bindings[5],bindings[6],bindings[7],bindings[8],bindings[9],
+            bindings[10],bindings[11],bindings[12],bindings[13],bindings[14],
+            gpu::GpuBufferBinding{"g_ToolCandidates",mSoftToolCandidatePairs,read},
+        };
+        if (!mSolveSoftToolCandidateContactsPass.dispatchIndirect(
+                context,kDefaultVariant,candidateBindings,mSoftToolCandidateArgs)) return false;
+    }
+    else if (!mSolveSoftToolContactsPass.dispatch(context,kDefaultVariant,bindings,
+                dispatchGroupCount(triangleCount),constants.rigidColliderCount)) return false;
+    return mApplySoftToolContactsPass.dispatch(context,kDefaultVariant,applyBindings,
+        dispatchGroupCount(constants.particleCount));
+}
+
 bool PhysicsPassDispatcher::updateParticleVelocities(Diligent::IDeviceContext *computeContext,
                                                      const PhysicsSceneGpuState &sceneState,
                                                      std::uint32_t particleCount,
@@ -2765,7 +3003,8 @@ bool PhysicsPassDispatcher::computeFluidDensityConstraints(
 
 bool PhysicsPassDispatcher::buildFluidNeighborPairs(Diligent::IDeviceContext *computeContext,
                                                     const PhysicsSceneGpuState &sceneState,
-                                                    const GpuParticleDispatchConstants &constants)
+                                                    const GpuParticleDispatchConstants &constants,
+                                                    bool reuseCellRanges)
 {
     if (constants.particleCount == 0u)
     {
@@ -2802,9 +3041,13 @@ bool PhysicsPassDispatcher::buildFluidNeighborPairs(Diligent::IDeviceContext *co
                               Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
         gpu::GpuBufferBinding{"g_FluidNeighborPairs", transient.fluidNeighborPairsBuffer,
                               Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
+        gpu::GpuBufferBinding{"g_FluidNeighborCellRanges", transient.fluidNeighborCellRangesBuffer,
+                              Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
     };
 
-    return writeParticleDispatchConstants(computeContext, constants) &&
+    auto neighborConstants = constants;
+    neighborConstants.reuseFluidNeighborCells = reuseCellRanges ? 1u : 0u;
+    return writeParticleDispatchConstants(computeContext, neighborConstants) &&
            mBuildFluidNeighborPairsPass.dispatch(computeContext, kDefaultVariant, buildBindings,
                                                  dispatchGroupCount(constants.particleCount));
 }
@@ -2891,6 +3134,9 @@ bool PhysicsPassDispatcher::applyFluidDeltaPositions(Diligent::IDeviceContext *c
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_ParticleKinds", softParticles.particleKindsBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticleOwningSoftBodyIndices",
+                              softParticles.owningSoftBodyIndicesBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_FluidMaterialIndices",
                               softParticles.fluidMaterialIndicesBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
@@ -2909,8 +3155,8 @@ bool PhysicsPassDispatcher::applyFluidDeltaPositions(Diligent::IDeviceContext *c
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_FluidIterationDelta", transient.fluidIterationDeltaBuffer,
                               Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
-        gpu::GpuBufferBinding{"g_ParticlePositionCorrections",
-                              transient.softPositionCorrectionsBuffer,
+        gpu::GpuBufferBinding{"g_FluidSoftSurfaceReactions",
+                              transient.fluidSoftSurfaceReactionsBuffer,
                               Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
     };
 
@@ -3102,6 +3348,8 @@ bool PhysicsPassDispatcher::buildFluidSoftSurfaceGrid(
         gpu::GpuBufferBinding{"g_FluidSurfaceGridTriangleIndices",
                               transient.fluidSurfaceGridTriangleIndicesBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidClothContactSupport", transient.fluidClothContactSupportBuffer,
+                              Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
         gpu::GpuBufferBinding{"g_FluidSoftSurfaceSampleRefs",
                               transient.fluidSoftSurfaceSampleRefsBuffer,
                               Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
@@ -3130,7 +3378,7 @@ bool PhysicsPassDispatcher::solveFluidSoftSurfaceContacts(
                               mParticleDispatchConstantsBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_ParticlePositionsInvMass", particles.positionsInvMassBuffer,
-                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+                              Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
         gpu::GpuBufferBinding{"g_ParticleRadii", particles.radiiBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_ParticleKinds", particles.particleKindsBuffer,
@@ -3138,28 +3386,18 @@ bool PhysicsPassDispatcher::solveFluidSoftSurfaceContacts(
         gpu::GpuBufferBinding{"g_ParticleOwningSoftBodyIndices",
                               particles.owningSoftBodyIndicesBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
-        gpu::GpuBufferBinding{"g_ParticleBroadPhaseMetadata",
-                              particles.broadPhaseMetadataBuffer,
-                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
-        gpu::GpuBufferBinding{"g_FluidSurfaceTriangles",
-                              topology.renderTriangleParticleIndicesBuffer,
+        gpu::GpuBufferBinding{"g_FluidClothContactSupport", transient.fluidClothContactSupportBuffer,
+                              Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
+        gpu::GpuBufferBinding{"g_FluidSoftSurfaceSampleRefs",
+                              transient.fluidSoftSurfaceSampleRefsBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_FluidSurfaceBodyParams",
                               topology.fluidSurfaceBodyParamsBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
-        gpu::GpuBufferBinding{"g_FluidSurfaceGridBucketCounts",
-                              transient.fluidSurfaceGridBucketCountsBuffer,
-                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
-        gpu::GpuBufferBinding{"g_FluidSurfaceGridBucketOffsets",
-                              transient.fluidSurfaceGridBucketOffsetsBuffer,
-                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
-        gpu::GpuBufferBinding{"g_FluidSurfaceGridTriangleIndices",
-                              transient.fluidSurfaceGridTriangleIndicesBuffer,
-                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_FluidIterationDelta", transient.fluidIterationDeltaBuffer,
                               Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
-        gpu::GpuBufferBinding{"g_ParticlePositionCorrections",
-                              transient.softPositionCorrectionsBuffer,
+        gpu::GpuBufferBinding{"g_FluidSoftSurfaceReactions",
+                              transient.fluidSoftSurfaceReactionsBuffer,
                               Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
     };
 
@@ -3169,6 +3407,65 @@ bool PhysicsPassDispatcher::solveFluidSoftSurfaceContacts(
                dispatchGroupCount(constants.particleCount));
 }
 
+bool PhysicsPassDispatcher::clearFluidSoftSurfaceReactions(
+    Diligent::IDeviceContext *computeContext, const PhysicsSceneGpuState &sceneState,
+    const GpuParticleDispatchConstants &constants)
+{
+    const PhysicsGpuSceneView sceneView = sceneState.sceneView();
+    if (computeContext == nullptr || sceneView.soft.fluidSurfaceTriangleCount == 0u)
+    {
+        return true;
+    }
+
+    const auto &transient = sceneState.transientBuffers();
+    const std::array bindings{
+        gpu::GpuBufferBinding{"PhysicsParticleDispatchConstantsBuffer",
+                              mParticleDispatchConstantsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidSoftSurfaceReactions",
+                              transient.fluidSoftSurfaceReactionsBuffer,
+                              Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
+    };
+    return writeParticleDispatchConstants(computeContext, constants) &&
+           mClearFluidSoftSurfaceReactionsPass.dispatch(
+               computeContext, kDefaultVariant, bindings,
+               dispatchGroupCount(sceneView.soft.fluidSurfaceTriangleCount));
+}
+
+bool PhysicsPassDispatcher::applyFluidSoftSurfaceReactions(
+    Diligent::IDeviceContext *computeContext, const PhysicsSceneGpuState &sceneState,
+    const GpuParticleDispatchConstants &constants)
+{
+    const PhysicsGpuSceneView sceneView = sceneState.sceneView();
+    if (computeContext == nullptr || sceneView.soft.fluidSurfaceTriangleCount == 0u)
+    {
+        return true;
+    }
+
+    const auto &particles = sceneState.persistentParticles();
+    const auto &topology  = sceneState.persistentSoftTopology();
+    const auto &transient = sceneState.transientBuffers();
+    const std::array bindings{
+        gpu::GpuBufferBinding{"PhysicsParticleDispatchConstantsBuffer",
+                              mParticleDispatchConstantsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticlePositionsInvMass", particles.positionsInvMassBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidSurfaceTriangles",
+                              topology.renderTriangleParticleIndicesBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidSoftSurfaceReactions",
+                              transient.fluidSoftSurfaceReactionsBuffer,
+                              Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
+        gpu::GpuBufferBinding{"g_ParticlePositionCorrections",
+                              transient.softPositionCorrectionsBuffer,
+                              Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
+    };
+    return writeParticleDispatchConstants(computeContext, constants) &&
+           mApplyFluidSoftSurfaceReactionsPass.dispatch(
+               computeContext, kDefaultVariant, bindings,
+               dispatchGroupCount(sceneView.soft.fluidSurfaceTriangleCount));
+}
 bool PhysicsPassDispatcher::projectFluidBoundaryVelocities(
     Diligent::IDeviceContext *computeContext, const PhysicsSceneGpuState &sceneState,
     const GpuParticleDispatchConstants &constants)
@@ -3226,6 +3523,120 @@ bool PhysicsPassDispatcher::projectFluidBoundaryVelocities(
            mProjectFluidBoundaryVelocitiesPass.dispatch(
                computeContext, kDefaultVariant, bindings,
                dispatchGroupCount(constants.particleCount));
+}
+
+bool PhysicsPassDispatcher::computeFluidVelocitySmoothing(
+    Diligent::IDeviceContext *computeContext, const PhysicsSceneGpuState &sceneState,
+    const GpuParticleDispatchConstants &constants)
+{
+    if (constants.particleCount == 0u) return true;
+    const auto &particles = sceneState.persistentParticles();
+    const auto &transient = sceneState.transientBuffers();
+    const std::array bindings{
+        gpu::GpuBufferBinding{"PhysicsParticleDispatchConstantsBuffer", mParticleDispatchConstantsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticlePositionsInvMass", particles.positionsInvMassBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticleVelocities", particles.velocitiesBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticleKinds", particles.particleKindsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidMaterialIndices", particles.fluidMaterialIndicesBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidMaterials", particles.fluidMaterialsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidNeighborCounts", transient.softRadixBitFlagsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidNeighborPairs", transient.fluidNeighborPairsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidVelocityState", transient.fluidDeltaPositionsBuffer,
+                              Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
+    };
+    const std::array applyBindings{
+        gpu::GpuBufferBinding{"PhysicsParticleDispatchConstantsBuffer", mParticleDispatchConstantsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticlePositionsInvMass", particles.positionsInvMassBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticleVelocities", particles.velocitiesBuffer,
+                              Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
+        gpu::GpuBufferBinding{"g_ParticleKinds", particles.particleKindsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidMaterialIndices", particles.fluidMaterialIndicesBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidMaterials", particles.fluidMaterialsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidNeighborCounts", transient.softRadixBitFlagsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidNeighborPairs", transient.fluidNeighborPairsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidVelocityState", transient.fluidDeltaPositionsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+    };
+    return writeParticleDispatchConstants(computeContext, constants) &&
+           mComputeFluidVelocitySmoothingPass.dispatch(computeContext, kDefaultVariant, bindings,
+                                 dispatchGroupCount(constants.particleCount)) &&
+           mApplyFluidVelocitySmoothingPass.dispatch(computeContext, kDefaultVariant, applyBindings,
+                                                    dispatchGroupCount(constants.particleCount));
+}
+
+bool PhysicsPassDispatcher::solveFluidSoftSurfaceVelocities(
+    Diligent::IDeviceContext *computeContext, const PhysicsSceneGpuState &sceneState,
+    const GpuParticleDispatchConstants &constants)
+{
+    if (constants.particleCount == 0u) return true;
+    const auto &particles = sceneState.persistentParticles();
+    const auto &transient = sceneState.transientBuffers();
+    const std::array bindings{
+        gpu::GpuBufferBinding{"PhysicsParticleDispatchConstantsBuffer", mParticleDispatchConstantsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticlePositionsInvMass", particles.positionsInvMassBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticleVelocities", particles.velocitiesBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticleRadii", particles.radiiBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticleKinds", particles.particleKindsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticleOwningSoftBodyIndices", particles.owningSoftBodyIndicesBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticleMaterialIndices", particles.particleMaterialIndicesBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticleContactMaterials", particles.particleContactMaterialsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidSurfaceBodyParams", sceneState.persistentSoftTopology().fluidSurfaceBodyParamsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidClothContactSupport", transient.fluidClothContactSupportBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidSoftSurfaceSampleRefs", transient.fluidSoftSurfaceSampleRefsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticleVelocityCorrections", transient.softVelocityCorrectionsBuffer,
+                              Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
+    };
+    return writeParticleDispatchConstants(computeContext, constants) &&
+           mSolveFluidSoftSurfaceVelocitiesPass.dispatch(computeContext, kDefaultVariant, bindings,
+                                 dispatchGroupCount(constants.particleCount)) &&
+           applyParticleVelocityCorrections(computeContext, sceneState, constants);
+}
+
+bool PhysicsPassDispatcher::applyParticleVelocityCorrections(
+    Diligent::IDeviceContext *computeContext, const PhysicsSceneGpuState &sceneState,
+    const GpuParticleDispatchConstants &constants)
+{
+    const auto &particles = sceneState.persistentParticles();
+    const auto &transient = sceneState.transientBuffers();
+    const std::array bindings{
+        gpu::GpuBufferBinding{"PhysicsParticleDispatchConstantsBuffer", mParticleDispatchConstantsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticlePositionsInvMass", particles.positionsInvMassBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticleVelocities", particles.velocitiesBuffer,
+                              Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
+        gpu::GpuBufferBinding{"g_ParticleVelocityCorrections", transient.softVelocityCorrectionsBuffer,
+                              Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
+    };
+    return writeParticleDispatchConstants(computeContext, constants) &&
+           mApplyParticleContactVelocitiesPass.dispatch(computeContext, kDefaultVariant, bindings,
+                                                       dispatchGroupCount(constants.particleCount));
 }
 
 bool PhysicsPassDispatcher::computeFluidVorticity(Diligent::IDeviceContext *computeContext,
@@ -3340,6 +3751,14 @@ bool PhysicsPassDispatcher::buildFluidRenderAnisotropy(
                               Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
         gpu::GpuBufferBinding{"g_FluidAnisotropy3RW", transient.fluidAnisotropy3Buffer,
                               Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
+        gpu::GpuBufferBinding{"g_FluidRenderOffsetsRW", transient.fluidRenderOffsetsBuffer,
+                              Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
+        gpu::GpuBufferBinding{"g_FluidSoftSurfaceSampleRefs", transient.fluidSoftSurfaceSampleRefsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticleOwningSoftBodyIndices", particles.owningSoftBodyIndicesBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_FluidSurfaceBodyParams", sceneState.persistentSoftTopology().fluidSurfaceBodyParamsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
     };
 
     return writeParticleDispatchConstants(computeContext, constants) &&
@@ -3707,6 +4126,18 @@ bool PhysicsPassDispatcher::updateSoftRenderNormals(Diligent::IDeviceContext *co
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_SoftRenderFallbackNormals",
                               softTopology.softBodyFallbackNormalsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_ParticlePositionsInvMass",
+                              sceneState.persistentParticles().positionsInvMassBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_SoftRenderTriangleParticleIndices",
+                              softTopology.renderTriangleParticleIndicesBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_SoftRenderVertexBindings",
+                              softTopology.renderVertexBindingsBuffer,
+                              Diligent::BUFFER_VIEW_SHADER_RESOURCE},
+        gpu::GpuBufferBinding{"g_SoftRenderTriangleRestFrames",
+                              softTopology.renderTriangleRestFramesBuffer,
                               Diligent::BUFFER_VIEW_SHADER_RESOURCE},
         gpu::GpuBufferBinding{"g_SoftBodyRenderNormalsRW", softTopology.softBodyRenderNormalsBuffer,
                               Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
@@ -5914,6 +6345,8 @@ bool PhysicsPassDispatcher::recreateSceneBindingVariants()
         mApplySoftEdgeCorrectionsPass.forceRecreateAllVariants() &&
         mApplySoftBendCorrectionsPass.forceRecreateAllVariants() &&
         mApplySoftTetCorrectionsPass.forceRecreateAllVariants() &&
+        mComputeSoftMotionLimitsPass.forceRecreateAllVariants() &&
+        mApplySoftMotionLimitsPass.forceRecreateAllVariants() &&
         mSolveStrandSegmentConstraintsPass.forceRecreateAllVariants() &&
         mApplyStrandSegmentCorrectionsPass.forceRecreateAllVariants() &&
         mSolveStrandJointConstraintsPass.forceRecreateAllVariants() &&
@@ -5923,6 +6356,11 @@ bool PhysicsPassDispatcher::recreateSceneBindingVariants()
         mApplyStrandDistanceCorrectionsPass.forceRecreateAllVariants() &&
         mSolveParticleExplicitContactsPass.forceRecreateAllVariants() &&
         mSolveParticleRigidContactsPass.forceRecreateAllVariants() &&
+        mSolveSoftToolContactsPass.forceRecreateAllVariants() &&
+        mBuildSoftToolCandidatesPass.forceRecreateAllVariants() &&
+        mPrepareSoftToolCandidateArgsPass.forceRecreateAllVariants() &&
+        mSolveSoftToolCandidateContactsPass.forceRecreateAllVariants() &&
+        mApplySoftToolContactsPass.forceRecreateAllVariants() &&
         mApplyParticlePositionCorrectionsPass.forceRecreateAllVariants() &&
         mUpdateParticleVelocitiesPass.forceRecreateAllVariants() &&
         mBuildFluidNeighborPairsPass.forceRecreateAllVariants() &&
@@ -5932,16 +6370,22 @@ bool PhysicsPassDispatcher::recreateSceneBindingVariants()
         mClampFluidBoundaryPass.forceRecreateAllVariants() &&
         mClearFluidSoftSurfaceGridPass.forceRecreateAllVariants() &&
         mCountFluidSoftSurfaceGridPass.forceRecreateAllVariants() &&
+        mClearFluidSoftSurfaceReactionsPass.forceRecreateAllVariants() &&
+        mApplyFluidSoftSurfaceReactionsPass.forceRecreateAllVariants() &&
         mScatterFluidSoftSurfaceGridPass.forceRecreateAllVariants() &&
         mFindFluidSoftSurfaceNeighborsPass.forceRecreateAllVariants() &&
         mSolveFluidSoftSurfaceContactsPass.forceRecreateAllVariants() &&
         mProjectFluidBoundaryVelocitiesPass.forceRecreateAllVariants() &&
+        mComputeFluidVelocitySmoothingPass.forceRecreateAllVariants() &&
+        mApplyFluidVelocitySmoothingPass.forceRecreateAllVariants() &&
+        mSolveFluidSoftSurfaceVelocitiesPass.forceRecreateAllVariants() &&
         mComputeFluidVorticityPass.forceRecreateAllVariants() &&
         mApplyFluidVorticityConfinementPass.forceRecreateAllVariants() &&
         mBuildFluidRenderAnisotropyPass.forceRecreateAllVariants() &&
         mSolveParticleContactVelocitiesPass.forceRecreateAllVariants() &&
         mSolveParticleRigidContactVelocitiesPass.forceRecreateAllVariants() &&
         mApplyParticleContactVelocitiesPass.forceRecreateAllVariants() &&
+        mSkinSoftRenderVerticesPass.forceRecreateAllVariants() &&
         mUpdateSoftTriangleNormalsPass.forceRecreateAllVariants() &&
         mUpdateSoftRenderNormalsPass.forceRecreateAllVariants() &&
         mUpdateCurveRenderDataPass.forceRecreateAllVariants() &&
@@ -5960,6 +6404,8 @@ bool PhysicsPassDispatcher::recreateSceneBindingVariants()
         mRadixClassifyPass.forceRecreateAllVariants() &&
         mRadixFinalizePass.forceRecreateAllVariants() &&
         mRadixScatterPass.forceRecreateAllVariants() &&
+        mRadix4HistogramPass.forceRecreateAllVariants() &&
+        mRadix4ScatterPass.forceRecreateAllVariants() &&
         mBvhHierarchyPass.forceRecreateAllVariants() &&
         mBvhBoundingBoxesPass.forceRecreateAllVariants() &&
         mCountPairsPass.forceRecreateAllVariants() &&
@@ -6014,6 +6460,8 @@ bool PhysicsPassDispatcher::recreateSceneBindingVariants()
            bindSolverConfig(mComputeFluidDensityConstraintsPass) &&
            bindSolverConfig(mComputeFluidDeltaPositionsPass) &&
            bindSolverConfig(mApplyFluidDeltaPositionsPass) &&
+           bindSolverConfig(mSolveFluidSoftSurfaceContactsPass) &&
+           bindSolverConfig(mSolveFluidSoftSurfaceVelocitiesPass) &&
            bindSolverConfig(mProjectFluidBoundaryVelocitiesPass) &&
            bindSolverConfig(mSolveParticleContactVelocitiesPass) &&
            bindSolverConfig(mSolveParticleRigidContactVelocitiesPass) &&

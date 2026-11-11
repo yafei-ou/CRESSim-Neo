@@ -59,7 +59,6 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     const GpuFluidMaterial fluidMaterial = CRESSIM_SB_LOAD(g_FluidMaterials, fluidMaterialIndex);
     const float smoothingRadius = max(fluidMaterial.smoothingRadius, 1.0e-4);
     const float cohesion = dt * max(fluidMaterial.cohesionDerived, 0.0);
-    const float viscosity = dt * max(fluidMaterial.viscosityDerived, 0.0);
     const float surfaceTension = max(fluidMaterial.surfaceTensionDerived, 0.0);
     const float cflRadius = max(fluidMaterial.cflRadius, 0.0);
     float3 deltaPosition = float3(0.0, 0.0, 0.0);
@@ -115,14 +114,6 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                                     FluidCohesionKernel(distance, smoothingRadius,
                                                         fluidMaterial.cohesion1,
                                                         fluidMaterial.cohesion2));
-            }
-
-            if (viscosity > kEpsilon)
-            {
-                const float viscosityScale =
-                    1.0 -
-                    (1.0 / (1.0 + viscosity * FluidSpikyKernel(distance, smoothingRadius)));
-                pairDelta -= viscosityScale * relDelta;
             }
 
             if (cflRadius > kEpsilon)

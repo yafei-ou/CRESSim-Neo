@@ -10,6 +10,8 @@ int main()
     engine::RuntimeConfig config{};
     config.gpuDeviceDesc.preferredBackend = gpu::GpuBackend::Vulkan;
     config.gpuDeviceDesc.enableValidation = false;
+    config.physicsDesc.enableBlockingReadback=true;
+    config.physicsDesc.reserveSoftTopologyGrowth=true;
 
     engine::Runtime runtime;
     try
@@ -153,6 +155,26 @@ int main()
         return 1;
     }
 
+    // Adaptive cutting grows the unified pool across the 2048-point boundary.
+    // Its new GPU allocations must remain active in prediction/velocity passes.
+    soft.source.regularGrid.targetParticleSpacing=.08f;
+    soft.selfCollisionEnabled=false;soft.collisionMask=0;
+    if(!world.setSoftBody(softBody,soft))return 1;
+    for(unsigned i=1;i<=3;++i)
+    {
+        frame.frameIndex=i;runtime.prepare();
+        if(!runtime.uploadWorld() || !runtime.stepPhysics(frame))return 1;
+        runtime.endFrame(frame);
+    }
+    const auto *grown=world.physicsWorld().tryGetSoftBody(softBody);
+    float maxDownward=0;
+    for(unsigned i=0;i<grown->particleCount;++i)
+        maxDownward=std::min(maxDownward,world.physicsWorld().particles().velocities[grown->particleOffset+i].y);
+    if(grown->particleCount<=2048 || maxDownward>=-.001f)
+    {
+        CRESSIM_LOG_ERROR("Grown GPU particles stopped simulating: count=",grown->particleCount," downward velocity=",maxDownward);
+        return 1;
+    }
     runtime.shutdown();
     CRESSIM_LOG_INFO("Soft GPU scene upload checks passed.");
     return 0;

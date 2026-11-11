@@ -209,3 +209,36 @@ add_cressim_test(SUITE physics NAME cloth_bspline SOURCE physics_cloth_bspline.c
 
 add_cressim_test(SUITE physics NAME minimum_distance SOURCE physics_minimum_distance.cpp
     LIBS cressim_neo_engine)
+
+add_cressim_test(SUITE physics NAME cloth_surface_material SOURCE physics_cloth_surface_material.cpp
+    LIBS cressim_neo_engine)
+
+add_cressim_test(SUITE physics NAME fluid_soft_surface_drag SOURCE physics_fluid_soft_surface_drag.cpp
+    LIBS cressim_neo_engine)
+
+add_cressim_test(SUITE physics NAME fluid_final_separation SOURCE physics_fluid_final_separation.cpp
+    INCLUDE_SRC LIBS cressim_neo_engine)
+
+add_cressim_test(SUITE physics NAME fluid_tissue_contact_only SOURCE physics_fluid_tissue_contact_only.cpp
+    LIBS cressim_neo_engine)
+
+add_cressim_test(SUITE physics NAME fluid_neighbor_search SOURCE physics_fluid_neighbor_search.cpp
+    INCLUDE_SRC LIBS cressim_neo_engine)
+
+add_cressim_test(SUITE physics NAME fluid_surface_neighbors SOURCE physics_fluid_surface_neighbors.cpp
+    INCLUDE_SRC LIBS cressim_neo_engine)
+
+add_cressim_test(SUITE physics NAME soft_tet_inversion SOURCE physics_soft_tet_inversion.cpp
+    LIBS cressim_neo_engine)
+
+target_sources(test_physics_fluid_final_separation PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/physics/physics_pass_definitions.cpp)
+
+target_sources(test_physics_fluid_neighbor_search PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/physics/physics_pass_definitions.cpp)
+
+target_sources(test_physics_fluid_surface_neighbors PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/physics/physics_pass_definitions.cpp)
+
+add_cressim_test(SUITE physics NAME constant_upload_cache SOURCE physics_constant_upload_cache.cpp
+    INCLUDE_SRC LIBS cressim_neo_physics)

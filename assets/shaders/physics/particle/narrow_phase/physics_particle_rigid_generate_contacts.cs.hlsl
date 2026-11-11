@@ -41,7 +41,8 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
 
     const uint particleIndex = pair.indexA;
     const uint rigidBodyIndex = pair.indexB;
-    const uint ownerType = CRESSIM_SB_LOAD(g_ParticleOwnerTypes, particleIndex);
+    const uint ownerFlags = CRESSIM_SB_LOAD(g_ParticleOwnerTypes, particleIndex);
+    const uint ownerType = ownerFlags & 0x7fffffffu;
     if (ownerType == kParticleOwnerTypeRigidBody)
     {
         CRESSIM_SB_STORE(g_ParticleRigidContacts, pairIndex, outContact);
@@ -86,6 +87,12 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         {
             continue;
         }
+        // Surface-enabled tool contacts are solved over complete triangles.
+        // Fluids and strands retain the existing particle path.
+        if (broadPhase.reserved1 != 0u && (ownerFlags & 0x80000000u) != 0u &&
+            CRESSIM_SB_LOAD(g_PredictedRigidBodyPositionsInvMass, rigidBodyIndex).w <= 0.0 &&
+            broadPhase.shapeType != kColliderBox)
+            continue;
         if (broadPhase.environmentIndex != softEnvironment)
         {
             continue;
