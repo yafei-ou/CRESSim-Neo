@@ -121,6 +121,9 @@ static_assert(sizeof(FluidSolverSettings) == 32u);
 /// @brief Configuration descriptor for initializing the GPU physics solver.
 struct PhysicsSolverDesc
 {
+    // First experimental stage: CUDA graph for live boundary samples/search,
+    // with the existing Vulkan XPBD/PBF response. Explicitly opt in per scene.
+    bool experimentalCudaBackend = false;
     Diligent::float3 gravity{0.0f, -9.81f, 0.0f}; ///< Global gravitational acceleration vector.
     std::uint32_t substeps          = 1;  ///< Number of simulation substeps per frame step (>= 1).
     std::uint32_t defaultIterations = 20; ///< Default position-solver iteration count per substep.

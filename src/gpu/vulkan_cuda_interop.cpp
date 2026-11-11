@@ -269,8 +269,10 @@ bool createExportableStructuredBuffer(
     bufferDesc.ElementByteStride    = elementStride;
 
     Diligent::RefCntAutoPtr<Diligent::IBuffer> buffer;
+    // This is a fresh allocation. UNKNOWN disables Diligent's state tracking,
+    // so later Vulkan compute/copy accesses would have no automatic barriers.
     renderDeviceVk->CreateBufferFromVulkanResource(vkBuffer, bufferDesc,
-                                                   Diligent::RESOURCE_STATE_UNKNOWN, &buffer);
+                                                   Diligent::RESOURCE_STATE_UNDEFINED, &buffer);
     if (buffer == nullptr)
     {
         vkFreeMemory(vkDevice, vkMemory, nullptr);

@@ -248,3 +248,23 @@ add_cressim_test(SUITE physics NAME particle_radix_sort SOURCE physics_particle_
 
 target_sources(test_physics_particle_radix_sort PRIVATE
     ${PROJECT_SOURCE_DIR}/src/physics/physics_pass_definitions.cpp)
+
+add_cressim_test(SUITE physics NAME particle_contact_eligibility SOURCE physics_particle_contact_eligibility.cpp
+    INCLUDE_SRC LIBS cressim_neo_engine)
+
+if(CRESSIM_NEO_ENABLE_EXPERIMENTAL_CUDA_PHYSICS)
+    add_test(NAME test_physics_particle_contact_fallback
+        COMMAND test_physics_particle_contact_eligibility --gpu)
+    add_cressim_test(SUITE physics NAME cuda_boundary SOURCE physics_fluid_surface_neighbors.cpp
+        LIBS cressim_neo_engine cressim_neo_cuda_boundary CUDA::cudart INCLUDE_SRC)
+    target_compile_definitions(test_physics_cuda_boundary PRIVATE CRESSIM_TEST_CUDA_BOUNDARY=1)
+    target_sources(test_physics_cuda_boundary PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/physics/physics_pass_definitions.cpp)
+    add_cressim_test(SUITE physics NAME cuda_rigid_fallback SOURCE physics_cuda_rigid_fallback.cpp
+        LIBS cressim_neo_engine)
+    add_test(NAME test_physics_native_rigid_fallback COMMAND test_physics_cuda_rigid_fallback --native)
+    set_tests_properties(test_physics_native_rigid_fallback PROPERTIES
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:test_physics_cuda_rigid_fallback>")
+    add_test(NAME test_physics_cuda_surface_drag
+        COMMAND test_physics_fluid_soft_surface_drag --experimental-cuda)
+endif()

@@ -47,6 +47,17 @@ target_link_libraries(${TARGET_NAME} PUBLIC cressim_neo_common cressim_neo_gpu c
 # this library.  Link their platform implementation into this shared object:
 # it has hidden visibility and therefore cannot be resolved from another DSO.
 target_link_libraries(${TARGET_NAME} PRIVATE Diligent-TargetPlatform)
+target_compile_definitions(${TARGET_NAME} PRIVATE
+    CRESSIM_NEO_EXPERIMENTAL_CUDA_PHYSICS=$<BOOL:${CRESSIM_NEO_ENABLE_EXPERIMENTAL_CUDA_PHYSICS}>)
+if(CRESSIM_NEO_ENABLE_EXPERIMENTAL_CUDA_PHYSICS)
+    # Keep the CUDA compiler separate from the engine's C++ warning/tooling flags.
+    add_library(cressim_neo_cuda_boundary OBJECT experimental/cuda_boundary.cu)
+    set_target_properties(cressim_neo_cuda_boundary PROPERTIES
+        POSITION_INDEPENDENT_CODE ON CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED ON)
+    target_compile_options(cressim_neo_cuda_boundary PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:--fmad=false>)
+    target_sources(${TARGET_NAME} PRIVATE $<TARGET_OBJECTS:cressim_neo_cuda_boundary>)
+    target_link_libraries(${TARGET_NAME} PRIVATE CUDA::cudart)
+endif()
 if(CRESSIM_NEO_HAS_ULTRASOUND)
     # cru_interface is an in-tree runtime dependency, not part of the public
     # CRESSim-Neo CMake package.  Keep it out of the installed export while

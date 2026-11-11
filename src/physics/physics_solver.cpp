@@ -3,6 +3,8 @@
 #include "common/logger.h"
 #include "physics/physics_pass_dispatcher.h"
 #include "physics/physics_scene_gpu_state.h"
+#include "experimental/cuda_scene_backend.h"
+#include "particle_contact_eligibility.h"
 
 #include <algorithm>
 #include <array>
@@ -91,6 +93,7 @@ struct PhysicsSolver::Impl
     PhysicsSolverDesc mDesc{};
     PhysicsSceneGpuState sceneState;
     PhysicsPassDispatcher passDispatcher;
+    experimental::CudaSceneBackend cudaBackend;
     bool lastStepHadRigidBroadPhaseWork             = false;
     bool lastStepHadSoftPairWork                    = false;
     std::uint64_t lastAppliedRigidBindingGeneration = 0u;
@@ -141,6 +144,13 @@ PhysicsSolver::~PhysicsSolver() = default;
 bool PhysicsSolver::initialize()
 {
     shutdown();
+    if (mImpl->mDesc.experimentalCudaBackend &&
+        !experimental::CudaSceneBackend::isSupportedBuild())
+    {
+        CRESSIM_LOG_ERROR("Experimental CUDA backend requires a build configured with "
+            "-DCRESSIM_NEO_ENABLE_EXPERIMENTAL_CUDA_PHYSICS=ON.");
+        return false;
+    }
 
     if (!hasPhysicsGpuBackend(mImpl->mDevice))
     {
@@ -157,7 +167,8 @@ bool PhysicsSolver::initialize()
     }
 
     mImpl = std::make_unique<Impl>(mImpl->mDevice, mImpl->mDesc);
-    if (!mImpl->passDispatcher.initialize(mImpl->mDevice, computeContext.contextId))
+    if (!mImpl->passDispatcher.initialize(mImpl->mDevice, computeContext.contextId,
+                                         mImpl->mDesc.experimentalCudaBackend))
     {
         CRESSIM_LOG_ERROR("PhysicsSolver: failed to initialize physics pass dispatcher.");
         return false;
@@ -473,7 +484,8 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
     const bool hasTwoWayPointAttachments=std::any_of(
         world.particleDistanceConstraintSnapshot().begin(),world.particleDistanceConstraintSnapshot().end(),
         [](const auto &c){return c.enabled && !c.oneWay && c.restLength<=1e-8f;});
-    const bool canHaveParticleContacts = true;
+    const bool canHaveParticleContacts = !mImpl->mDesc.experimentalCudaBackend ||
+        suturingParticleCount > 0u || hasPotentialParticleContacts(particles,world.softBodySnapshot());
     // Exact flat queries avoid preparing a rigid collision tree when all
     // boundaries are prescribed. This is independent of the fluid backend.
     const bool kinematicBoundaries = colliderCount <= 64u &&
@@ -481,6 +493,8 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
             [](const RigidBodyState &body) { return body.bodyType == RigidBodyType::Dynamic; }) &&
         ballJointCount == 0u && sphericalJointCount == 0u && hingeJointCount == 0u &&
         sliderJointCount == 0u && rigidDistanceConstraintCount == 0u && routedCableCount == 0u;
+    if (mImpl->mDesc.experimentalCudaBackend && fluidCount > 0u && hasEnabledFluidSurface &&
+        !mImpl->cudaBackend.prepare(mImpl->mDevice, mImpl->sceneState, world)) return false;
 
     if (!mImpl->passDispatcher.updateSolverConfig(computeBackend.computeContext,
                                                   makeSolverConfig(mImpl->mDesc)))
@@ -670,8 +684,10 @@ bool PhysicsSolver::step(const common::FrameContext &frameContext, PhysicsWorld 
         }
 
         if (hasFluidSoftSurfaceWork &&
-            !mImpl->passDispatcher.buildFluidSoftSurfaceGrid(
-                    computeBackend.computeContext, mImpl->sceneState, particleConstants))
+            !(mImpl->mDesc.experimentalCudaBackend
+                ? mImpl->cudaBackend.findSurfaceNeighbors(computeBackend.computeContext, mImpl->sceneState)
+                : mImpl->passDispatcher.buildFluidSoftSurfaceGrid(
+                    computeBackend.computeContext, mImpl->sceneState, particleConstants)))
         {
             CRESSIM_LOG_ERROR(
                 "PhysicsSolver::step failed: BuildFluidSoftSurfaceGrid dispatch.");
