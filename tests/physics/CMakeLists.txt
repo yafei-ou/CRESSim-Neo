@@ -275,3 +275,12 @@ add_cressim_test(SUITE physics NAME tool_surface SOURCE physics_tool_surface.cpp
 if(CRESSIM_NEO_ENABLE_EXPERIMENTAL_CUDA_PHYSICS)
     add_test(NAME test_engine_cuda_tool_contact COMMAND test_engine_psm_tool_contact --experimental-cuda)
 endif()
+
+add_cressim_test(SUITE physics NAME vein_incision_geometry SOURCE physics_vein_incision_geometry.cpp
+    LIBS cressim_neo_engine)
+
+add_cressim_test(SUITE physics NAME vein_preparation SOURCE physics_vein_preparation.cpp
+    LIBS cressim_neo_engine)
+
+add_cressim_test(SUITE physics NAME vein_surface_appearance SOURCE physics_vein_surface_appearance.cpp
+    LIBS cressim_neo_engine)
