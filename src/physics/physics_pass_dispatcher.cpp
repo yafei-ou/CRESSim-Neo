@@ -4608,59 +4608,39 @@ bool PhysicsPassDispatcher::dispatchSoftRadixSortPass(Diligent::IDeviceContext *
     {
         return false;
     }
-    if (count == 0u)
+    if (count <= 1u)
     {
         return true;
     }
 
-    const auto &transient                = sceneState.transientBuffers();
-    Diligent::IBuffer *finalMortonBuffer = transient.particleBroadPhaseKeysBuffer;
-    Diligent::IBuffer *currentInput      = transient.particleBroadPhaseKeysBuffer;
-    Diligent::IBuffer *currentOutput     = transient.particleBroadPhaseKeysScratchBuffer;
-    Diligent::IBuffer *radixBitFlags     = transient.softRadixBitFlagsBuffer;
-    Diligent::IBuffer *radixBitOffsets   = transient.softRadixBitOffsetsBuffer;
-    Diligent::IBuffer *radixMeta         = transient.softRadixMetaBuffer;
+    const auto &transient = sceneState.transientBuffers();
+    Diligent::IBuffer *currentInput  = transient.particleBroadPhaseKeysBuffer;
+    Diligent::IBuffer *currentOutput = transient.particleBroadPhaseKeysScratchBuffer;
+    const std::uint32_t groupCount = dispatchGroupCount(count);
+    const std::uint32_t histogramCount = groupCount * 16u;
 
-    constexpr std::uint32_t kRadixBitCount = 32u;
-
-    for (std::uint32_t bit = 0u; bit < kRadixBitCount; ++bit)
+    // Each group contributes 16 counts for 64 particles. These fit in the
+    // existing max(particle capacity, 64) scratch buffers; no new allocation.
+    // The exclusive scan covers digit-major histograms, not every particle.
+    // Stable local ranks preserve the original order of equal keys.
+    for (std::uint32_t bit = 0u; bit < 32u; bit += 4u)
     {
-        const GpuPhysicsRadixConstants radixConstants = makeRadixConstants(count, bit);
-
-        const std::array classifyBindings{
+        const auto constants = makeRadixConstants(count, bit);
+        const std::array histogramBindings{
             gpu::GpuBufferBinding{"PhysicsRadixConstantsBuffer", mRadixConstantsBuffer,
                                   Diligent::BUFFER_VIEW_SHADER_RESOURCE},
             gpu::GpuBufferBinding{"g_MortonCodesIn", currentInput,
                                   Diligent::BUFFER_VIEW_SHADER_RESOURCE},
-            gpu::GpuBufferBinding{"g_RadixBitFlags", radixBitFlags,
+            gpu::GpuBufferBinding{"g_RadixBitFlags", transient.softRadixBitFlagsBuffer,
                                   Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
         };
-
-        if (!writeRadixConstants(computeContext, radixConstants) ||
-            !mRadixClassifyPass.dispatch(computeContext, kDefaultVariant, classifyBindings,
-                                         dispatchGroupCount(count)))
-        {
-            return false;
-        }
-
-        if (!dispatchExclusiveScanWithCpuCount(computeContext, sceneState, radixBitFlags,
-                                               radixBitOffsets, count))
-        {
-            return false;
-        }
-
-        const std::array finalizeBindings{
-            gpu::GpuBufferBinding{"PhysicsRadixConstantsBuffer", mRadixConstantsBuffer,
-                                  Diligent::BUFFER_VIEW_SHADER_RESOURCE},
-            gpu::GpuBufferBinding{"g_RadixBitFlags", radixBitFlags,
-                                  Diligent::BUFFER_VIEW_SHADER_RESOURCE},
-            gpu::GpuBufferBinding{"g_RadixBitOffsets", radixBitOffsets,
-                                  Diligent::BUFFER_VIEW_SHADER_RESOURCE},
-            gpu::GpuBufferBinding{"g_RadixMeta", radixMeta, Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
-        };
-
-        if (!writeRadixConstants(computeContext, radixConstants) ||
-            !mRadixFinalizePass.dispatch(computeContext, kDefaultVariant, finalizeBindings, 1u))
+        if (!writeRadixConstants(computeContext, constants) ||
+            !mRadix4HistogramPass.dispatch(computeContext, kDefaultVariant, histogramBindings,
+                                           groupCount) ||
+            !dispatchExclusiveScanWithCpuCount(computeContext, sceneState,
+                                               transient.softRadixBitFlagsBuffer,
+                                               transient.softRadixBitOffsetsBuffer,
+                                               histogramCount))
         {
             return false;
         }
@@ -4670,35 +4650,20 @@ bool PhysicsPassDispatcher::dispatchSoftRadixSortPass(Diligent::IDeviceContext *
                                   Diligent::BUFFER_VIEW_SHADER_RESOURCE},
             gpu::GpuBufferBinding{"g_MortonCodesIn", currentInput,
                                   Diligent::BUFFER_VIEW_SHADER_RESOURCE},
-            gpu::GpuBufferBinding{"g_RadixBitFlags", radixBitFlags,
+            gpu::GpuBufferBinding{"g_RadixBitOffsets", transient.softRadixBitOffsetsBuffer,
                                   Diligent::BUFFER_VIEW_SHADER_RESOURCE},
-            gpu::GpuBufferBinding{"g_RadixBitOffsets", radixBitOffsets,
-                                  Diligent::BUFFER_VIEW_SHADER_RESOURCE},
-            gpu::GpuBufferBinding{"g_RadixMeta", radixMeta, Diligent::BUFFER_VIEW_SHADER_RESOURCE},
             gpu::GpuBufferBinding{"g_MortonCodesOut", currentOutput,
                                   Diligent::BUFFER_VIEW_UNORDERED_ACCESS},
         };
-
-        if (!writeRadixConstants(computeContext, radixConstants) ||
-            !mRadixScatterPass.dispatch(computeContext, kDefaultVariant, scatterBindings,
-                                        dispatchGroupCount(count)))
+        if (!mRadix4ScatterPass.dispatch(computeContext, kDefaultVariant, scatterBindings,
+                                         groupCount))
         {
             return false;
         }
-
         std::swap(currentInput, currentOutput);
     }
 
-    if (currentInput != finalMortonBuffer)
-    {
-        const Diligent::Uint64 bytes =
-            static_cast<Diligent::Uint64>(count) * sizeof(GpuMortonCodeElement);
-
-        computeContext->CopyBuffer(
-            currentInput, 0u, Diligent::RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
-            finalMortonBuffer, 0u, bytes, Diligent::RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-    }
-
+    // Eight swaps place the result back in particleBroadPhaseKeysBuffer.
     return true;
 }
 

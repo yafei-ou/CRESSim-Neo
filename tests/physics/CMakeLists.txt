@@ -242,3 +242,9 @@ target_sources(test_physics_fluid_surface_neighbors PRIVATE
 
 add_cressim_test(SUITE physics NAME constant_upload_cache SOURCE physics_constant_upload_cache.cpp
     INCLUDE_SRC LIBS cressim_neo_physics)
+
+add_cressim_test(SUITE physics NAME particle_radix_sort SOURCE physics_particle_radix_sort.cpp
+    INCLUDE_SRC LIBS cressim_neo_engine)
+
+target_sources(test_physics_particle_radix_sort PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/physics/physics_pass_definitions.cpp)
