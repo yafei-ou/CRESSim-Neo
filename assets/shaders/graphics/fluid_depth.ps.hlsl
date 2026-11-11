@@ -38,7 +38,9 @@ float linearizeDepth(float depth, float nearClip, float farClip)
 {
     const float zScale = farClip / max(farClip - nearClip, 1.0e-5);
     const float zTranslate = -nearClip * farClip / max(farClip - nearClip, 1.0e-5);
-    return zTranslate / max(depth - zScale, -1.0e-5);
+    // Both numerator and denominator are negative for a visible perspective depth.
+    // Clamping with max replaced most real depths by the far plane.
+    return zTranslate / min(depth - zScale, -1.0e-5);
 }
 
 float main(PSInput In) : SV_Target

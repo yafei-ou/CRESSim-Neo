@@ -1817,6 +1817,9 @@ bool ForwardPipeline::executeBatch(const common::FrameContext &frameContext,
 
     if (needsFluid)
     {
+        bool narrowRangeFilter = false;
+        for (const auto &camera : batchView.cameras)
+            narrowRangeFilter |= environmentFluidForCamera(sceneView,camera.envIndex).useNarrowRangeFilter;
         Diligent::ITexture *sceneColorTexture = nullptr;
         Diligent::ITexture *sceneDepthTexture = nullptr;
         if (!mDevice.renderTargetSystem().tryGetRenderTargetColorTexture(
@@ -1837,6 +1840,8 @@ bool ForwardPipeline::executeBatch(const common::FrameContext &frameContext,
         fluidDepthDesc.depth            = false;
         fluidDepthDesc.layeredRendering = true;
         fluidDepthDesc.shaderReadable   = true;
+        // Reuse raw depth for the vertical result after the horizontal pass has read it.
+        fluidDepthDesc.unorderedAccess = narrowRangeFilter;
         fluidDepthDesc.colorFormat      = Diligent::TEX_FORMAT_R32_FLOAT;
         fluidDepthDesc.debugName        = "CRESSimNeo.Fluid.Depth";
         const gpu::GpuRenderTargetHandle fluidDepthTarget = acquireCachedTarget(fluidDepthDesc);
@@ -1856,6 +1861,7 @@ bool ForwardPipeline::executeBatch(const common::FrameContext &frameContext,
         }
 
         gpu::GpuRenderTargetDesc fluidColorDesc           = fluidDepthDesc;
+        fluidColorDesc.unorderedAccess = false;
         fluidColorDesc.colorFormat                        = Diligent::TEX_FORMAT_RGBA16_FLOAT;
         fluidColorDesc.debugName                          = "CRESSimNeo.Fluid.SurfaceColor";
         const gpu::GpuRenderTargetHandle fluidColorTarget = acquireCachedTarget(fluidColorDesc);
@@ -1982,12 +1988,11 @@ bool ForwardPipeline::executeBatch(const common::FrameContext &frameContext,
             fluidBegin.clearColorValue[2] = 1000000.0f;
             fluidBegin.clearColorValue[3] = 1000000.0f;
             mDevice.renderTargetSystem().beginRenderTarget(fluidBinding, frameContext, fluidBegin);
-            const std::uint32_t sceneDepthLayer =
-                camera.outputBinding.firstLayer - batchView.renderBinding.firstLayer;
             const EnvironmentFluidDesc &environmentFluid =
                 environmentFluidForCamera(sceneView, camera.envIndex);
             if (!mFluidDepthPass->draw(fluidBinding, fluidDepthDesc, gpuScene, *physicsScene,
-                                       camera, sceneDepthLayer, sceneDepthSrv, environmentFluid))
+                                       camera, camera.outputBinding.firstLayer,
+                                       sceneDepthSrv, environmentFluid))
             {
                 mDevice.renderTargetSystem().endRenderTarget(fluidBinding, frameContext);
                 return false;
@@ -2023,13 +2028,31 @@ bool ForwardPipeline::executeBatch(const common::FrameContext &frameContext,
         {
             return false;
         }
+        Diligent::RefCntAutoPtr<Diligent::ITextureView> fluidDepthUav;
+        if (narrowRangeFilter)
+        {
+            fluidDepthUav = createTextureArrayView(fluidDepthTexture,Diligent::TEXTURE_VIEW_UNORDERED_ACCESS);
+            if (!fluidDepthUav) return false;
+        }
 
         for (std::uint32_t cameraIdx = 0u;
              cameraIdx < static_cast<std::uint32_t>(batchView.cameras.size()); ++cameraIdx)
         {
             const EnvironmentFluidDesc &environmentFluid =
                 environmentFluidForCamera(sceneView, batchView.cameras[cameraIdx].envIndex);
-            if (!mFluidDepthFilterPass->filter(gpuScene, fluidDepthSrv, fluidFilteredUav,
+            if (environmentFluid.useNarrowRangeFilter)
+            {
+                // raw -> filtered (horizontal), filtered -> raw (vertical), raw -> filtered (cleanup).
+                // No new full-resolution scratch images and no in-place read/write hazards.
+                const auto &camera = batchView.cameras[cameraIdx];
+                if (!mFluidDepthFilterPass->filter(gpuScene,fluidDepthSrv,fluidFilteredUav,
+                        camera,cameraIdx,environmentFluid,1) ||
+                    !mFluidDepthFilterPass->filter(gpuScene,fluidFilteredSrv,fluidDepthUav,
+                        camera,cameraIdx,environmentFluid,2) ||
+                    !mFluidDepthFilterPass->filter(gpuScene,fluidDepthSrv,fluidFilteredUav,
+                        camera,cameraIdx,environmentFluid,3)) return false;
+            }
+            else if (!mFluidDepthFilterPass->filter(gpuScene, fluidDepthSrv, fluidFilteredUav,
                                                batchView.cameras[cameraIdx], cameraIdx,
                                                environmentFluid))
             {
@@ -2051,7 +2074,8 @@ bool ForwardPipeline::executeBatch(const common::FrameContext &frameContext,
             mDevice.renderTargetSystem().beginRenderTarget(fluidColorBinding, frameContext,
                                                            fluidColorBegin);
             if (!mFluidColorPass->draw(fluidColorBinding, fluidColorDesc, gpuScene, *physicsScene,
-                                       camera, cameraIdx, fluidFilteredSrv))
+                                       camera, cameraIdx, fluidFilteredSrv,
+                                       environmentFluidForCamera(sceneView, camera.envIndex)))
             {
                 mDevice.renderTargetSystem().endRenderTarget(fluidColorBinding, frameContext);
                 return false;
@@ -2065,8 +2089,6 @@ bool ForwardPipeline::executeBatch(const common::FrameContext &frameContext,
             const ResolvedCameraView &camera = batchView.cameras[cameraIdx];
             const EnvironmentFluidDesc &environmentFluid =
                 environmentFluidForCamera(sceneView, camera.envIndex);
-            const std::uint32_t sceneDepthLayer =
-                camera.outputBinding.firstLayer - batchView.renderBinding.firstLayer;
             const gpu::GpuRenderTargetBinding compositeBinding{batchView.renderBinding.target,
                                                                camera.outputBinding.firstLayer, 1u};
             mDevice.renderTargetSystem().setRenderTargetViewport(
@@ -2079,7 +2101,9 @@ bool ForwardPipeline::executeBatch(const common::FrameContext &frameContext,
                                                            compositeBegin);
             if (!mFluidCompositePass->composite(
                     compositeBinding, batchView.renderTargetDesc, gpuScene, camera, cameraIdx,
-                    sceneDepthLayer, fluidFilteredSrv, fluidColorSrv, sceneColorSnapshotSrv,
+                    camera.outputBinding.firstLayer,
+                    fluidFilteredSrv,
+                    fluidColorSrv, sceneColorSnapshotSrv,
                     sceneDepthSrv, environmentFluid))
             {
                 mDevice.renderTargetSystem().endRenderTarget(compositeBinding, frameContext);

@@ -18,6 +18,7 @@ struct PhysicsGpuSceneView;
 
 namespace cressim::neo::graphics
 {
+struct EnvironmentFluidDesc;
 struct GpuEntitySceneView;
 struct ResolvedCameraView;
 } // namespace cressim::neo::graphics
@@ -35,7 +36,7 @@ public:
               const gpu::GpuRenderTargetDesc &targetDesc, const GpuEntitySceneView &gpuScene,
               const cressim::neo::physics::PhysicsGpuSceneView &physicsScene,
               const ResolvedCameraView &camera, std::uint32_t fluidDepthLayer,
-              Diligent::ITextureView *filteredDepthSrv);
+              Diligent::ITextureView *filteredDepthSrv, const EnvironmentFluidDesc &environmentFluid);
 
 private:
     struct DrawConstants
@@ -44,6 +45,10 @@ private:
         std::uint32_t fluidDepthLayer = 0u;
         std::uint32_t envIndex        = 0u;
         std::uint32_t reserved0       = 0u;
+        float surfaceOverlap         = 1.0f;
+        float reserved1              = 0.0f;
+        float reserved2              = 0.0f;
+        float reserved3              = 0.0f;
     };
 
     struct PipelineKey

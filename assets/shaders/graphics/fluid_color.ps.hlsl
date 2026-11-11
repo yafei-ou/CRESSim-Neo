@@ -4,6 +4,7 @@
 cbuffer GraphicsFluidColor
 {
     uint4 g_FluidColorParams;
+    float4 g_FluidColorMisc;
 };
 
 #define g_FluidColorCameraIndex g_FluidColorParams.x

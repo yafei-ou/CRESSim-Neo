@@ -126,7 +126,7 @@ float linearizeDepth(float depth, float nearClip, float farClip)
 {
     const float zScale = farClip / max(farClip - nearClip, 1.0e-5);
     const float zTranslate = -nearClip * farClip / max(farClip - nearClip, 1.0e-5);
-    return zTranslate / max(depth - zScale, -1.0e-5);
+    return zTranslate / min(depth - zScale, -1.0e-5);
 }
 
 float2 projectViewPosToUv(float3 viewPos, CameraInput cameraInput)
@@ -370,7 +370,7 @@ PSOutput main(PSInput In)
     }
     const float ndotv = saturate(dot(normal, -viewDir));
     const float fresnel = pow(1.0 - ndotv, 5.0);
-    const float surfaceFresnel = 0.6 * lerp(saturate(g_FluidFresnel), 1.0, fresnel);
+    float surfaceFresnel = 0.6 * lerp(saturate(g_FluidFresnel), 1.0, fresnel);
     const float roughness = clamp(1.0 - g_FluidSpecularSmoothness.w, 0.04, 1.0);
     const float4 surfaceColor = g_FluidSurfaceColor.SampleLevel(
         g_FluidSurfaceColor_sampler, float3(fullUv, g_FluidDepthLayer), 0.0);
@@ -398,8 +398,8 @@ PSOutput main(PSInput In)
         {
             refractedDir.z = max(viewDir.z, 1.0e-4);
         }
-        const float3 refractedSamplePos =
-            centerPos + refractedDir * max(g_RefractionViewThickness, 0.0);
+        float opticalThickness = max(g_RefractionViewThickness, 0.0);
+        const float3 refractedSamplePos = centerPos + refractedDir * opticalThickness;
         const float2 offsetLocalUv = saturate(projectViewPosToUv(refractedSamplePos, cameraInput));
         const float2 offsetUv = saturate(localUvToFullUv(offsetLocalUv));
 #if CRESSIM_FLUID_SCENE_INPUTS_ARRAY

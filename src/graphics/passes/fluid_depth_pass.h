@@ -46,7 +46,7 @@ private:
         float padding1                = 0.0f;
         float depthEdgeThreshold      = 0.2f;
         float padding0                = 0.0f;
-        float padding2                = 0.0f;
+        float surfaceOverlap          = 1.0f;
         float padding3                = 0.0f;
     };
 

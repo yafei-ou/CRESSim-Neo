@@ -2,9 +2,12 @@
 
 #include "gpu/shader_source_provider.h"
 #include "graphics/gpu_scene.h"
+#include "graphics/render_resource_manager.h"
 #include "graphics/passes/render_pass_types.h"
 #include "physics/physics_gpu_scene_view.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace cressim::neo::graphics::detail
@@ -123,7 +126,13 @@ Diligent::IPipelineState *FluidColorPass::getOrCreatePipeline(Diligent::IRenderD
          Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
         {Diligent::SHADER_TYPE_VERTEX, "g_ParticlePositionsInvMass",
          Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
-        {Diligent::SHADER_TYPE_VERTEX, "g_ParticleRadii",
+        {Diligent::SHADER_TYPE_VERTEX, "g_FluidAnisotropy1",
+         Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {Diligent::SHADER_TYPE_VERTEX, "g_FluidAnisotropy2",
+         Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {Diligent::SHADER_TYPE_VERTEX, "g_FluidAnisotropy3",
+         Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {Diligent::SHADER_TYPE_VERTEX, "g_FluidRenderOffsets",
          Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
         {Diligent::SHADER_TYPE_VERTEX, "g_ParticleEnvironmentIndices",
          Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
@@ -141,8 +150,7 @@ Diligent::IPipelineState *FluidColorPass::getOrCreatePipeline(Diligent::IRenderD
          Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
     };
     psoCreateInfo.PSODesc.ResourceLayout.Variables = kVars;
-    psoCreateInfo.PSODesc.ResourceLayout.NumVariables =
-        static_cast<Diligent::Uint32>(std::size(kVars));
+    psoCreateInfo.PSODesc.ResourceLayout.NumVariables = static_cast<Diligent::Uint32>(std::size(kVars));
     psoCreateInfo.pVS = vertexShader;
     psoCreateInfo.pPS = pixelShader;
 
@@ -197,7 +205,8 @@ bool FluidColorPass::draw(const gpu::GpuRenderTargetBinding &targetBinding,
                           const GpuEntitySceneView &gpuScene,
                           const cressim::neo::physics::PhysicsGpuSceneView &physicsScene,
                           const ResolvedCameraView &camera, std::uint32_t fluidDepthLayer,
-                          Diligent::ITextureView *filteredDepthSrv)
+                          Diligent::ITextureView *filteredDepthSrv,
+                          const EnvironmentFluidDesc &environmentFluid)
 {
     if (!mInitialized || filteredDepthSrv == nullptr)
     {
@@ -207,7 +216,8 @@ bool FluidColorPass::draw(const gpu::GpuRenderTargetBinding &targetBinding,
     const auto &particles = physicsScene.soft.particles;
     if (particles.count == 0u || gpuScene.preparedCamerasBuffer == nullptr ||
         gpuScene.cameraInputsBuffer == nullptr || particles.positionsInvMassBuffer == nullptr ||
-        particles.radiiBuffer == nullptr || particles.environmentIndicesBuffer == nullptr ||
+        particles.fluidAnisotropy1Buffer == nullptr || particles.fluidAnisotropy2Buffer == nullptr ||
+        particles.fluidAnisotropy3Buffer == nullptr || particles.environmentIndicesBuffer == nullptr ||
         particles.particleKindsBuffer == nullptr || particles.ownerTypesBuffer == nullptr ||
         particles.ownerIndicesBuffer == nullptr || particles.fluidVisualsBuffer == nullptr ||
         particles.fluidVisualCount == 0u)
@@ -262,7 +272,14 @@ bool FluidColorPass::draw(const gpu::GpuRenderTargetBinding &targetBinding,
                        gpuScene.cameraInputsBuffer) ||
         !setBufferView(Diligent::SHADER_TYPE_VERTEX, "g_ParticlePositionsInvMass",
                        particles.positionsInvMassBuffer) ||
-        !setBufferView(Diligent::SHADER_TYPE_VERTEX, "g_ParticleRadii", particles.radiiBuffer) ||
+        !setBufferView(Diligent::SHADER_TYPE_VERTEX, "g_FluidAnisotropy1",
+                       particles.fluidAnisotropy1Buffer) ||
+        !setBufferView(Diligent::SHADER_TYPE_VERTEX, "g_FluidRenderOffsets",
+                       particles.fluidRenderOffsetsBuffer) ||
+        !setBufferView(Diligent::SHADER_TYPE_VERTEX, "g_FluidAnisotropy2",
+                       particles.fluidAnisotropy2Buffer) ||
+        !setBufferView(Diligent::SHADER_TYPE_VERTEX, "g_FluidAnisotropy3",
+                       particles.fluidAnisotropy3Buffer) ||
         !setBufferView(Diligent::SHADER_TYPE_VERTEX, "g_ParticleEnvironmentIndices",
                        particles.environmentIndicesBuffer) ||
         !setBufferView(Diligent::SHADER_TYPE_VERTEX, "g_ParticleKinds",
@@ -295,6 +312,9 @@ bool FluidColorPass::draw(const gpu::GpuRenderTargetBinding &targetBinding,
     constants.cameraIndex     = camera.globalCameraIndex;
     constants.fluidDepthLayer = fluidDepthLayer;
     constants.envIndex        = camera.envIndex;
+    constants.surfaceOverlap = std::isfinite(environmentFluid.surfaceOverlap)
+                                   ? std::clamp(environmentFluid.surfaceOverlap, 1.0f, 1.5f)
+                                   : 1.0f;
 
     void *mapped = nullptr;
     backendContext.graphicsContext->MapBuffer(mConstantsBuffer, Diligent::MAP_WRITE,

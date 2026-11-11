@@ -1,9 +1,11 @@
 #include "graphics_scene_buffers.hlsli"
 #include "graphics_camera_input.hlsli"
+#include "graphics_fluid_surface_shape.hlsli"
 
 cbuffer GraphicsFluidColor
 {
     uint4 g_FluidColorParams;
+    float4 g_FluidColorMisc;
 };
 
 #define g_FluidColorCameraIndex g_FluidColorParams.x
@@ -15,7 +17,10 @@ static const uint CRESSIM_PARTICLE_OWNER_FLUID_BODY = 2u;
 
 CRESSIM_STRUCTURED_BUFFER(CameraInput, g_CameraInputs);
 CRESSIM_STRUCTURED_BUFFER(float4, g_ParticlePositionsInvMass);
-CRESSIM_STRUCTURED_BUFFER(float, g_ParticleRadii);
+CRESSIM_STRUCTURED_BUFFER(float4, g_FluidAnisotropy1);
+CRESSIM_STRUCTURED_BUFFER(float4, g_FluidAnisotropy2);
+CRESSIM_STRUCTURED_BUFFER(float4, g_FluidAnisotropy3);
+CRESSIM_STRUCTURED_BUFFER(float4, g_FluidRenderOffsets);
 CRESSIM_STRUCTURED_BUFFER(uint, g_ParticleEnvironmentIndices);
 CRESSIM_STRUCTURED_BUFFER(uint, g_ParticleKinds);
 CRESSIM_STRUCTURED_BUFFER(uint, g_ParticleOwnerTypes);
@@ -79,7 +84,6 @@ void main(uint vertexId : SV_VertexID, out VSOutput Out)
     const PreparedCamera preparedCamera = CRESSIM_SB_LOAD(g_PreparedCameras, g_FluidColorCameraIndex);
     const CameraInput cameraInput = CRESSIM_SB_LOAD(g_CameraInputs, g_FluidColorCameraIndex);
     const float4 particlePositionInvMass = CRESSIM_SB_LOAD(g_ParticlePositionsInvMass, particleIndex);
-    const float particleRadius = CRESSIM_SB_LOAD(g_ParticleRadii, particleIndex);
     const uint particleEnvIndex = CRESSIM_SB_LOAD(g_ParticleEnvironmentIndices, particleIndex);
     const uint particleKind = CRESSIM_SB_LOAD(g_ParticleKinds, particleIndex);
     const uint ownerType = CRESSIM_SB_LOAD(g_ParticleOwnerTypes, particleIndex);
@@ -97,10 +101,15 @@ void main(uint vertexId : SV_VertexID, out VSOutput Out)
         return;
     }
 
-    const float4 worldPos = float4(particlePositionInvMass.xyz, 1.0);
-    const float3 particleViewPos = mul(worldPos, preparedCamera.viewMatrix).xyz;
+    float3 renderPosition = particlePositionInvMass.xyz;
+    renderPosition += CRESSIM_SB_LOAD(g_FluidRenderOffsets, particleIndex).xyz;
     const float2 quadCoord = quadCornerForVertex(triangleVertexIndex);
-    const float scale = max(particleRadius, 1.0e-4) * 1.5;
+    float4 axis1 = CRESSIM_SB_LOAD(g_FluidAnisotropy1, particleIndex);
+    float4 axis2 = CRESSIM_SB_LOAD(g_FluidAnisotropy2, particleIndex);
+    float4 axis3 = CRESSIM_SB_LOAD(g_FluidAnisotropy3, particleIndex);
+    const float3 particleViewPos = mul(float4(renderPosition,1), preparedCamera.viewMatrix).xyz;
+    ApplyFluidSurfaceOverlap(axis1, axis2, axis3, g_FluidColorMisc.x);
+    const float scale = FluidSurfaceBillboardRadius(axis1, axis2, axis3);
     const float3 viewPos = particleViewPos + float3(quadCoord * scale, 0.0);
     const float aspect = computeEffectiveViewportAspect(cameraInput.viewportAndOutputSize);
     const float4x4 projectionMatrix =

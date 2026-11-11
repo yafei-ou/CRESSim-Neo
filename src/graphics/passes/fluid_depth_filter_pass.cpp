@@ -4,6 +4,8 @@
 #include "gpu/shader_source_provider.h"
 #include "graphics/gpu_scene.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace cressim::neo::graphics::detail
@@ -74,7 +76,7 @@ bool FluidDepthFilterPass::filter(const cressim::neo::graphics::GpuEntitySceneVi
                                   Diligent::ITextureView *sourceSrv,
                                   Diligent::ITextureView *destUav, const ResolvedCameraView &camera,
                                   std::uint32_t sourceLayer,
-                                  const EnvironmentFluidDesc &environmentFluid)
+                                  const EnvironmentFluidDesc &environmentFluid, std::uint32_t stage)
 {
     if (!mInitialized || sourceSrv == nullptr || destUav == nullptr ||
         gpuScene.cameraInputsBuffer == nullptr)
@@ -95,14 +97,21 @@ bool FluidDepthFilterPass::filter(const cressim::neo::graphics::GpuEntitySceneVi
         camera.useOutputViewport);
     constants.dispatchParams.x = sourceLayer;
     constants.dispatchParams.y = camera.globalCameraIndex;
+    constants.dispatchParams.w = stage;
     constants.dispatchParams.z = static_cast<std::uint32_t>(
-        environmentFluid.filterRadiusPixels < 1.0f ? 1.0f : environmentFluid.filterRadiusPixels);
+        std::isfinite(environmentFluid.filterRadiusPixels)
+            ? std::clamp(environmentFluid.filterRadiusPixels, 1.0f, 20.0f) : 6.0f);
     constants.filterParams.x =
         environmentFluid.filterWorldRadius > 1.0e-4f ? environmentFluid.filterWorldRadius : 0.18f;
     constants.filterParams.y = environmentFluid.filterDepthThreshold > 1.0e-4f
                                    ? environmentFluid.filterDepthThreshold
                                    : 1.0e-4f;
+    constants.filterParams.z = std::isfinite(environmentFluid.surfaceOverlap)
+                                   ? std::clamp(environmentFluid.surfaceOverlap, 1.0f, 1.5f)
+                                   : 1.0f;
     constants.viewportRect   = viewportRect;
+    constants.filterParams.w = std::isfinite(environmentFluid.narrowRangeClampRatio)
+        ? std::clamp(environmentFluid.narrowRangeClampRatio, 0.0f, 1.0f) : 0.25f;
 
     void *mapped = nullptr;
     backendContext.graphicsContext->MapBuffer(mConstantsBuffer, Diligent::MAP_WRITE,

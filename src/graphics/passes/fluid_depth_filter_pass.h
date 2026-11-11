@@ -26,15 +26,15 @@ public:
     bool filter(const cressim::neo::graphics::GpuEntitySceneView &gpuScene,
                 Diligent::ITextureView *sourceSrv, Diligent::ITextureView *destUav,
                 const ResolvedCameraView &camera, std::uint32_t sourceLayer,
-                const EnvironmentFluidDesc &environmentFluid);
+                const EnvironmentFluidDesc &environmentFluid, std::uint32_t stage = 0u);
 
 private:
     struct FilterConstants
     {
-        // x: layer, y: cameraIndex, z: maxFilterRadius, w: reserved
+        // w: 0 bilateral, 1 horizontal narrow range, 2 vertical, 3 small 2D cleanup.
         Diligent::uint4 dispatchParams{0u, 0u, 6u, 0u};
-        // x: filterWorldRadius, y: filterDepthThreshold, z/w: reserved
-        Diligent::float4 filterParams{0.18f, 0.12f, 0.0f, 0.0f};
+        // x: world radius, y: depth threshold, z: surfaceOverlap, w: narrow-range clamp ratio.
+        Diligent::float4 filterParams{0.18f, 0.12f, 1.0f, 0.0f};
         // x/y: viewport origin in pixels, z/w: viewport size in pixels
         Diligent::uint4 viewportRect{0u, 0u, 1u, 1u};
     };

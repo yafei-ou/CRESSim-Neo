@@ -1,5 +1,6 @@
 #include "graphics_scene_buffers.hlsli"
 #include "graphics_camera_input.hlsli"
+#include "graphics_fluid_surface_shape.hlsli"
 
 cbuffer GraphicsFluidDepth
 {
@@ -10,6 +11,7 @@ cbuffer GraphicsFluidDepth
 #define g_FluidDepthCameraIndex g_FluidDepthParams.x
 #define g_FluidDepthSceneDepthLayer g_FluidDepthParams.y
 #define g_FluidDepthEnvIndex g_FluidDepthParams.z
+#define g_FluidSurfaceOverlap g_FluidDepthMisc.z
 
 CRESSIM_STRUCTURED_BUFFER(CameraInput, g_CameraInputs);
 CRESSIM_STRUCTURED_BUFFER(float4, g_ParticlePositionsInvMass);
@@ -18,6 +20,7 @@ CRESSIM_STRUCTURED_BUFFER(uint, g_ParticleKinds);
 CRESSIM_STRUCTURED_BUFFER(float4, g_FluidAnisotropy1);
 CRESSIM_STRUCTURED_BUFFER(float4, g_FluidAnisotropy2);
 CRESSIM_STRUCTURED_BUFFER(float4, g_FluidAnisotropy3);
+CRESSIM_STRUCTURED_BUFFER(float4, g_FluidRenderOffsets);
 
 struct VSOutput
 {
@@ -96,17 +99,19 @@ void main(uint vertexId : SV_VertexID, out VSOutput Out)
         return;
     }
 
-    const float4 worldPos = float4(particlePositionInvMass.xyz, 1.0);
-    const float3 particleViewPos = mul(worldPos, preparedCamera.viewMatrix).xyz;
+    float3 renderPosition = particlePositionInvMass.xyz;
+    renderPosition += CRESSIM_SB_LOAD(g_FluidRenderOffsets, particleIndex).xyz;
     const float3x3 viewRotation = (float3x3)preparedCamera.viewMatrix;
     float4 ani1 = CRESSIM_SB_LOAD(g_FluidAnisotropy1, particleIndex);
     float4 ani2 = CRESSIM_SB_LOAD(g_FluidAnisotropy2, particleIndex);
     float4 ani3 = CRESSIM_SB_LOAD(g_FluidAnisotropy3, particleIndex);
+    const float3 particleViewPos = mul(float4(renderPosition,1), preparedCamera.viewMatrix).xyz;
 
+    ApplyFluidSurfaceOverlap(ani1, ani2, ani3, g_FluidSurfaceOverlap);
     ani1 = float4(mul(ani1.xyz, viewRotation), max(ani1.w, 1.0e-4));
     ani2 = float4(mul(ani2.xyz, viewRotation), max(ani2.w, 1.0e-4));
     ani3 = float4(mul(ani3.xyz, viewRotation), max(ani3.w, 1.0e-4));
-    const float scale = max(max(ani1.w, ani2.w), ani3.w) * 1.5;
+    const float scale = FluidSurfaceBillboardRadius(ani1, ani2, ani3);
     ani1.w /= scale;
     ani2.w /= scale;
     ani3.w /= scale;

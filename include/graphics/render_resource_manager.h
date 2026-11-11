@@ -253,10 +253,13 @@ struct EnvironmentFluidDesc
     float filterRadiusPixels   = 6.0f;  ///< Bilateral depth smoothing filter radius in pixels.
     float filterWorldRadius    = 0.18f; ///< World-space depth filter cutoff distance.
     float filterDepthThreshold = 0.12f; ///< Depth gradient bilateral threshold.
+    float surfaceOverlap = 1.0f; ///< Visual-only clustered surface-axis overlap [1, 1.5]; 1 disables.
     bool enableBackgroundRefraction =
         true; ///< Enable background scene refraction distorting through the fluid volume.
     float refractionIor           = 1.33f; ///< Index of refraction (1.33 for water).
     float refractionViewThickness = 0.35f; ///< Assumed optical thickness along camera view vector.
+    bool useNarrowRangeFilter = false; ///< Horizontal/vertical depth smoothing plus small cleanup.
+    float narrowRangeClampRatio = 0.25f; ///< Maximum farther-surface contribution / depth threshold.
 };
 
 /// @brief Returns default rendering settings for fluid surfaces.

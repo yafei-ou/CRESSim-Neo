@@ -4,6 +4,8 @@
 #include "graphics/passes/render_pass_types.h"
 #include "physics/physics_gpu_scene_view.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace cressim::neo::graphics::detail
@@ -142,14 +144,15 @@ Diligent::IPipelineState *FluidDepthPass::getOrCreatePipeline(Diligent::IRenderD
          Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
         {Diligent::SHADER_TYPE_VERTEX, "g_FluidAnisotropy3",
          Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
+        {Diligent::SHADER_TYPE_VERTEX, "g_FluidRenderOffsets",
+         Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
         {Diligent::SHADER_TYPE_PIXEL, "g_CameraInputs",
          Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
         {Diligent::SHADER_TYPE_PIXEL, "g_SceneDepth",
          Diligent::SHADER_RESOURCE_VARIABLE_TYPE_DYNAMIC},
     };
     psoCreateInfo.PSODesc.ResourceLayout.Variables = kVars;
-    psoCreateInfo.PSODesc.ResourceLayout.NumVariables =
-        static_cast<Diligent::Uint32>(std::size(kVars));
+    psoCreateInfo.PSODesc.ResourceLayout.NumVariables = static_cast<Diligent::Uint32>(std::size(kVars));
     psoCreateInfo.pVS = vertexShader;
     psoCreateInfo.pPS = pixelShader;
 
@@ -282,6 +285,8 @@ bool FluidDepthPass::draw(const gpu::GpuRenderTargetBinding &targetBinding,
                        particles.particleKindsBuffer) ||
         !setBufferView(Diligent::SHADER_TYPE_VERTEX, "g_FluidAnisotropy1",
                        particles.fluidAnisotropy1Buffer) ||
+        !setBufferView(Diligent::SHADER_TYPE_VERTEX, "g_FluidRenderOffsets",
+                       particles.fluidRenderOffsetsBuffer) ||
         !setBufferView(Diligent::SHADER_TYPE_VERTEX, "g_FluidAnisotropy2",
                        particles.fluidAnisotropy2Buffer) ||
         !setBufferView(Diligent::SHADER_TYPE_VERTEX, "g_FluidAnisotropy3",
@@ -309,6 +314,9 @@ bool FluidDepthPass::draw(const gpu::GpuRenderTargetBinding &targetBinding,
     constants.sceneDepthLayer    = sceneDepthLayer;
     constants.envIndex           = camera.envIndex;
     constants.depthEdgeThreshold = environmentFluid.depthEdgeThreshold;
+    constants.surfaceOverlap = std::isfinite(environmentFluid.surfaceOverlap)
+                                   ? std::clamp(environmentFluid.surfaceOverlap, 1.0f, 1.5f)
+                                   : 1.0f;
 
     void *mapped = nullptr;
     backendContext.graphicsContext->MapBuffer(mConstantsBuffer, Diligent::MAP_WRITE,

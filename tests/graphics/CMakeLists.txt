@@ -86,6 +86,39 @@ add_cressim_test(
 
 add_cressim_test(
     SUITE graphics
+    NAME fluid_surface_render
+    SOURCE fluid_surface_render.cpp
+    LIBS cressim_neo_engine
+)
+add_test(NAME test_graphics_fluid_surface_render_layered
+    COMMAND test_graphics_fluid_surface_render --layered)
+set_tests_properties(test_graphics_fluid_surface_render_layered PROPERTIES
+    WORKING_DIRECTORY "$<TARGET_FILE_DIR:test_graphics_fluid_surface_render>")
+add_test(NAME test_graphics_fluid_narrow_range_layered
+    COMMAND test_graphics_fluid_surface_render --layered --narrow)
+set_tests_properties(test_graphics_fluid_narrow_range_layered PROPERTIES
+    WORKING_DIRECTORY "$<TARGET_FILE_DIR:test_graphics_fluid_surface_render>")
+
+add_cressim_test(
+    SUITE graphics
+    NAME fluid_narrow_range
+    SOURCE fluid_narrow_range.cpp
+    INCLUDE_SRC
+    LIBS cressim_neo_engine
+)
+target_sources(test_graphics_fluid_narrow_range PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/graphics/passes/fluid_depth_filter_pass.cpp)
+
+add_cressim_test(
+    SUITE graphics
+    NAME fluid_surface_drops
+    SOURCE fluid_surface_drops.cpp
+    INCLUDE_SRC
+    LIBS cressim_neo_engine
+)
+
+add_cressim_test(
+    SUITE graphics
     NAME debug_particle_graph_smoke
     SOURCE debug_particle_graph_smoke.cpp
     INCLUDE_SRC
