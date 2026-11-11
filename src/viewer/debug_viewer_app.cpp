@@ -1,4 +1,5 @@
 #include "viewer/debug_viewer_app.h"
+#include "viewer/fixed_step_clock.h"
 
 #include "common/logger.h"
 #include "common/math_utils_runtime.h"
@@ -624,6 +625,9 @@ public:
 
         mLastTickTime = std::chrono::steady_clock::now();
         common::FrameContext frame{};
+        const float physicsStepSeconds =
+            std::clamp(mDesc.fixedDeltaSeconds, 1.0f / 240.0f, 0.1f);
+        FixedStepClock physicsClock(physicsStepSeconds);
         frame.deltaSeconds                     = mDesc.fixedDeltaSeconds;
         common::EntityId presentedCameraEntity = cameraBinding.cameraEntity;
         PresentedExplicitOutputEntry presentedExplicitOutput{};
@@ -1081,11 +1085,27 @@ public:
 
             runtime.prepare();
             const bool worldUploadSucceeded = runtime.uploadWorld();
-            const bool physicsStepSucceeded =
-                !mDesc.stepSimulation || (worldUploadSucceeded && runtime.stepPhysics(frame));
-            if (mDesc.stepSimulation && physicsStepSucceeded)
+            if (mDesc.stepSimulation && worldUploadSucceeded)
             {
-                (void)runtime.stepSimulationSensors(frame);
+                if (mDesc.accumulateFixedPhysicsSteps)
+                {
+                    physicsClock.addElapsedTime(frame.deltaSeconds);
+                    while (physicsClock.takeStep())
+                    {
+                        // Keep the render frame ID for device-frame bookkeeping.
+                        // Physics and simulation sensors receive a stable dt and
+                        // their own elapsed simulation time.
+                        auto physicsFrame = frame;
+                        physicsFrame.deltaSeconds = physicsStepSeconds;
+                        physicsFrame.timeSeconds = physicsClock.simulatedSeconds();
+                        if (!runtime.stepPhysics(physicsFrame)) break;
+                        (void)runtime.stepSimulationSensors(physicsFrame);
+                    }
+                }
+                else if (runtime.stepPhysics(frame))
+                {
+                    (void)runtime.stepSimulationSensors(frame);
+                }
             }
             runtime.stepVisualSensors(frame);
 

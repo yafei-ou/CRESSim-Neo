@@ -74,6 +74,8 @@ struct DebugViewerAppDesc
     float fixedDeltaSeconds = 1.0f / 60.0f; ///< Target fixed delta time step in seconds.
     bool useFixedTimestep =
         false;                  ///< Enforce fixed time step rather than elapsed wall-clock delta.
+    bool accumulateFixedPhysicsSteps =
+        false; ///< Advance physics in fixedDeltaSeconds increments while tracking elapsed real time.
     bool stepSimulation = true; ///< Step the physics simulation on each tick.
     std::uint64_t maxFrames =
         0; ///< Maximum frames to execute before auto-quitting (0 runs indefinitely).

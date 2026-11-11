@@ -227,3 +227,6 @@ add_cressim_test(
     SOURCE runtime_particle_layout_mapping.cpp
     LIBS cressim_neo_engine
 )
+
+add_cressim_test(SUITE engine NAME viewer_fixed_step_clock
+    SOURCE viewer_fixed_step_clock.cpp LIBS cressim_neo_engine)
