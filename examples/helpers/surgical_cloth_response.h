@@ -27,7 +27,7 @@ inline constexpr float kVeinBackgroundStretchCompliance = 0.0002f;
 // tissue/support grid and material reference stay at 16 sections. A multiplier
 // of 1 restores the coarse tube; 2 halves its axial section length.
 inline constexpr unsigned kVeinSupportAxialSegments = 16u;
-inline constexpr unsigned kVeinAxialResolutionMultiplier = 1u;
+inline constexpr unsigned kVeinAxialResolutionMultiplier = 2u;
 // Vein wall material, separate from the controller's contact/stop limits below.
 // Lower stretch compliance makes the wall retain its dimensions more firmly;
 // bending and indentation still come from the same hollow tetrahedral mesh.
