@@ -103,6 +103,13 @@ add_cressim_example(
 )
 
 add_cressim_example(
+    NAME physics_fluid_surgical_pocket
+    SOURCE fluid_surgical_pocket.cpp
+    COMPILE_DEFINITIONS
+        "CRESSIM_NEO_SOURCE_ASSET_DIR=\"${PROJECT_SOURCE_DIR}/assets\""
+)
+
+add_cressim_example(
     NAME physics_fluid_soft_tube
     SOURCE fluid_soft_tube.cpp
 )

@@ -2,6 +2,8 @@
 #include "engine/components.h"
 #include "engine/runtime.h"
 #include "helpers/example_cli.h"
+#include "helpers/blood_settings.h"
+#include "helpers/vein_end_seals.h"
 #include "helpers/shape_meshes.h"
 #include "helpers/viewer_example.h"
 #include "viewer/debug_viewer_app.h"
@@ -9,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -53,22 +56,17 @@ constexpr std::uint32_t kThicknessSegments = 2u;
 constexpr Diligent::float3 kTubeCenter{0.0f, 2.35f, 0.0f};
 
 constexpr float kTubeParticleRadius   = 0.10f;
-constexpr float kFluidParticleRadius  = 0.06f;
-constexpr float kFluidParticleSpacing = 0.12f;
+constexpr float kFluidParticleRadius  = cressim::neo::examples::helpers::kBloodRadius;
 // Blood and soft tissue have nearly equal physical densities. The value stays
 // in the solver's existing scale; the important part is deriving both masses
 // from the same density and from the volume represented by each particle.
-constexpr float kBloodAndTissueReferenceDensity = 55.0f;
-constexpr float kBloodParticleMass =
-    kBloodAndTissueReferenceDensity * kFluidParticleSpacing * kFluidParticleSpacing *
-    kFluidParticleSpacing;
+constexpr float kBloodAndTissueReferenceDensity = cressim::neo::examples::helpers::kBloodReferenceDensity;
 constexpr float kOldTubeParticleMass     = 0.020f;
 constexpr float kOldTubeEdgeCompliance   = 0.0006f;
 constexpr float kOldTubeVolumeCompliance = 0.0002f;
-constexpr float kBloodVelocityDamping = 2.0f;
 constexpr Diligent::float3 kFluidSize{1.80f, 0.36f, 0.36f};
-constexpr float kFluidCenterLocalX = -1.8f;
-constexpr float kFluidCenterLocalY = -0.18f;
+constexpr float kFluidCenterLocalX = -1.5f;
+constexpr float kFluidCenterLocalY = -0.2f;
 constexpr int kSpaceKey            = 32;
 constexpr std::uint64_t kAutomaticReleaseFrame = 120u;
 
@@ -77,6 +75,7 @@ struct SceneOptions
     CommonExampleOptions common{};
     bool debugParticles = false;
     bool autoRelease    = false;
+    bool tubeTransparent = false;
 };
 
 struct TubeGeometry
@@ -90,7 +89,7 @@ struct TubeGeometry
 void printUsage(const char *appName)
 {
     cressim::neo::examples::helpers::printUsage(
-        appName, " [--debug-particles] [--auto-release]", false);
+        appName, " [--tube-transparent] [--debug-particles] [--auto-release]", false);
 }
 
 Diligent::QuaternionF tubeRotation()
@@ -288,6 +287,11 @@ TubeGeometry makeTubeGeometry()
         }
     }
 
+    // Match the renderer's winding: outward = cross(p2 - p0, p1 - p0). Without
+    // this, the near outer wall is culled and blood is drawn against the inner
+    // wall instead, allowing enlarged liquid surfaces to show through.
+    for (std::size_t i = 0; i < tube.renderMesh.indices.size(); i += 3)
+        std::swap(tube.renderMesh.indices[i + 1], tube.renderMesh.indices[i + 2]);
     return tube;
 }
 
@@ -333,7 +337,7 @@ void authorGround(cressim::neo::engine::World &world, MeshHandle mesh, MaterialH
     world.addCollider(entity, collider);
 }
 
-bool authorTube(cressim::neo::engine::World &world, MeshHandle mesh, MaterialHandle material,
+EntityId authorTube(cressim::neo::engine::World &world, MeshHandle mesh, MaterialHandle material,
                 const TubeGeometry &tube)
 {
     const EntityId entity = world.createEntity();
@@ -359,13 +363,18 @@ bool authorTube(cressim::neo::engine::World &world, MeshHandle mesh, MaterialHan
     softBody.fluidSurfaceCollisionEnabled = true;
     softBody.fluidReactionScale           = 1.0f;
     softBody.fluidPressureReactionScale   = 1.0f;
+    softBody.fluidSurfaceDrag             = 6.0f; // Sliding resistance per second; 0 disables.
+    softBody.fluidSurfaceAdhesion         = 1.0f; // Weak wetting attraction; 0 disables.
+    softBody.fluidSurfaceAdhesionRange    = 0.5f; // Reach beyond contact, in blood-particle radii.
     softBody.collisionLayer               = 0x1u;
     softBody.collisionMask                = 0xffffffffu;
     softBody.material.contact.friction       = 0.12f;
     softBody.material.contact.staticFriction = 0.16f;
     softBody.material.contact.restitution    = 0.0f;
     softBody.material.contact.damping        = 2.0f;
-    return world.setSoftBody(entity, softBody);
+    if (!world.setSoftBody(entity, softBody))
+        throw std::runtime_error("Failed to author the tetrahedral soft tube");
+    return entity;
 }
 
 bool authorBlood(cressim::neo::engine::World &world)
@@ -377,23 +386,8 @@ bool authorBlood(cressim::neo::engine::World &world)
         kTubeCenter + tubeRotation().RotateVector({kFluidCenterLocalX, kFluidCenterLocalY, 0.0f});
     world.setTransform(entity, transform);
 
-    FluidComponent fluid{};
-    fluid.source.kind                              = FluidSourceKind::RegularGrid;
-    fluid.source.regularGrid.size                  = kFluidSize;
-    fluid.source.regularGrid.targetParticleSpacing = kFluidParticleSpacing;
-    fluid.particleRadius                           = kFluidParticleRadius;
-    fluid.particleMass                             = kBloodParticleMass;
-    fluid.material.contact.friction                = 0.025f;
-    fluid.material.contact.staticFriction          = 0.035f;
-    fluid.material.contact.restitution             = 0.0f;
-    fluid.material.contact.damping                 = kBloodVelocityDamping;
-    fluid.material.viscosity                       = 1.25f;
-    fluid.material.cohesion                        = 0.10f;
-    fluid.material.gravityScale                    = 1.0f;
-    fluid.material.cflCoefficient                  = 0.65f;
-    fluid.material.vorticityConfinement            = 0.0f;
-    fluid.material.surfaceTension                  = 0.30f;
-    fluid.visualColor                              = {0.86f, 0.05f, 0.06f, 0.88f};
+    auto fluid = cressim::neo::examples::helpers::makeBloodGrid(kFluidSize);
+    fluid.visualColor                              = cressim::neo::examples::helpers::kBloodVisualColor;
     fluid.collisionLayer                           = 0x2u;
     fluid.collisionMask                            = 0xffffffffu;
     return world.setFluid(entity, fluid);
@@ -414,6 +408,11 @@ int main(int argc, char **argv)
                 continue;
             }
             const std::string argument{argv[index]};
+            if (argument == "--tube-transparent")
+            {
+                options.tubeTransparent = true;
+                continue;
+            }
             if (argument == "--debug-particles")
             {
                 options.debugParticles = true;
@@ -468,7 +467,8 @@ int main(int argc, char **argv)
     defaults.showStats   = true;
     defaults.vSync       = true;
     auto viewerDesc = cressim::neo::examples::helpers::makeViewerDesc(options.common, defaults);
-    viewerDesc.useFixedTimestep      = false;
+    viewerDesc.useFixedTimestep = false;
+    viewerDesc.accumulateFixedPhysicsSteps = true;
     viewerDesc.enableDebugParticles = options.debugParticles;
     if (!viewer.initialize(viewerDesc, config))
     {
@@ -508,26 +508,40 @@ int main(int argc, char **argv)
         tubeDescription.opacity     = 0.44f;
         tubeDescription.renderMode  = MaterialRenderMode::Transparent;
         tubeDescription.castsShadows = false;
+        if (!options.tubeTransparent)
+        {
+            // Opaque, muted pink-purple tissue with a moist surface highlight.
+            // The transparent branch above retains the original inspection view.
+            tubeDescription.baseColor = {0.48f, 0.20f, 0.27f};
+            tubeDescription.roughness = 0.32f;
+            tubeDescription.opacity = 1.0f;
+            tubeDescription.renderMode = MaterialRenderMode::Opaque;
+            tubeDescription.castsShadows = true;
+        }
         const MaterialHandle tubeMaterial = registerMaterial(resources, tubeDescription);
 
         authorGround(world, cubeMesh, groundMaterial);
-        if (!authorTube(world, tubeMesh, tubeMaterial, tube))
-        {
-            throw std::runtime_error("Failed to author the tetrahedral soft tube.");
-        }
+        const auto vein = authorTube(world, tubeMesh, tubeMaterial, tube);
+        cressim::neo::examples::helpers::authorVeinEndSeals(
+            world, resources, vein, kAxialSegments, kThicknessSegments, kRadialSegments);
         if (!authorBlood(world))
         {
             throw std::runtime_error("Failed to author the blood-like fluid.");
         }
 
+        // Original image-based liquid renderer, without our added shape expansion.
+        // Appearance only; particle sizes, motion and coupling stay unchanged.
         EnvironmentFluidDesc fluidVisuals{};
-        fluidVisuals.smoothness                 = 0.93f;
-        fluidVisuals.specular                   = {0.46f, 0.30f, 0.30f};
+        fluidVisuals.smoothness                 = 0.75f;
+        fluidVisuals.specular                   = {0.32f, 0.24f, 0.24f};
         fluidVisuals.fresnel                    = 0.76f;
-        fluidVisuals.depthEdgeThreshold         = 0.12f;
-        fluidVisuals.filterRadiusPixels         = 4.0f;
-        fluidVisuals.filterWorldRadius          = 0.18f;
-        fluidVisuals.filterDepthThreshold       = 0.10f;
+        fluidVisuals.depthEdgeThreshold         = 0.20f;
+        fluidVisuals.surfaceOverlap             = 1.0f;
+        fluidVisuals.useNarrowRangeFilter       = true;
+        fluidVisuals.filterRadiusPixels         = 20.0f;
+        fluidVisuals.filterWorldRadius          = 0.3f * kFluidParticleRadius;
+        fluidVisuals.filterDepthThreshold       = kFluidParticleRadius;
+        fluidVisuals.narrowRangeClampRatio      = 0.25f;
         fluidVisuals.enableBackgroundRefraction = true;
         fluidVisuals.refractionIor              = 1.34f;
         fluidVisuals.refractionViewThickness    = 0.22f;
@@ -535,9 +549,9 @@ int main(int argc, char **argv)
 
         const EntityId lightEntity = world.createEntity();
         DirectionalLightComponent light{};
-        light.direction    = Diligent::normalize(Diligent::float3{-0.45f, -1.0f, 0.28f});
+        light.direction    = Diligent::normalize(Diligent::float3{0.10f, -.7f, 1.0f});
         light.color        = {1.0f, 0.97f, 0.94f};
-        light.intensity    = 7.0f;
+        light.intensity    = 3.0f;
         light.castsShadows = false;
         world.setDirectionalLight(lightEntity, light);
 
@@ -553,7 +567,7 @@ int main(int argc, char **argv)
         world.physicsWorld().ensureDerivedStateUpToDate();
         CRESSIM_LOG_INFO("Soft vein authored with ", tube.particlePositions.size(),
                          " tissue particles and ", tube.tetIndices.size() / 4u,
-                         " tetrahedra. Both end rings are fixed. Press Space to activate blood.\n");
+                         " tetrahedra. Both ends are fixed and sealed. Press Space to activate blood.\n");
         authored = true;
     }
     catch (const std::exception &error)

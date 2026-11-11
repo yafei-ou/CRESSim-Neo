@@ -1,0 +1,6 @@
+Generated using the built-in image_gen tool, 2026-10-12.
+Purpose: example_physics_fluid_surgical_pocket surface color only.
+Not anatomical evidence, a patient scan, or a physical blood distribution.
+
+Prompt:
+Use case: scientific-educational. Asset type: square 1024x1024 base-color texture for a surgical tissue mesh in a 3D simulator, NOT a picture of a scene. Generate a flat orthographic evenly-lit color map filling the whole image with pale ivory pink serosal tissue, organic tiny branching red capillaries and irregular subtle fine mottling, like the white-pink vascular surface of an organ seen during endoscopy. One thin dark reddish brown gently curved visual crease runs vertically at about 68 percent of image width from top to bottom, separating visual lobes but with tissue continuously covering both sides. This crease is painted color only, no deep open cut. Fine branching red vessels more prominent than pores. Avoid organs silhouettes, perspective, shadows, blood pools, text, borders, tools, arrows, labels and black background. No specular highlights baked into texture. Moderate color contrast, not oversaturated. Entire canvas is continuous tissue surface.

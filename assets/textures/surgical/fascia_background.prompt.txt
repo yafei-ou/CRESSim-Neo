@@ -1,0 +1,6 @@
+Generated with the built-in image_gen tool, 2026-10-12.
+Purpose: separate background tissue appearance in the surgical example.
+Not anatomical evidence or a patient scan. Foreground texture is unchanged.
+
+Prompt:
+Use case: scientific-educational. Asset type: 1024 square base-color texture for the BACKGROUND tissue in a 3D surgical simulation. Create a NEW flat color map, not a scene or organ silhouette. Full canvas continuous dark reddish brown moist fascial tissue, irregular broad cream-tan fibrous striations mostly running vertically and diagonally in bundles, with scattered long thin dark burgundy vascular lines crossing those fibres. Distinct fibrous coarse linear pattern, NOT pale pink smooth serosa with dense branching fine capillaries. Match the rear tissue appearance in an endoscopic surgical photo: muted chestnut red brown base, desaturated beige collagen bands, some irregular red staining. Even flat lighting without baked glossy white hotspots, no blood pools, no wounds, no instruments, no text, no border, no labels, no shadows. This is a reusable material texture, no perspective or circular viewport.
