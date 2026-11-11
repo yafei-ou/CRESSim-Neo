@@ -35,7 +35,7 @@ inline constexpr float kVeinWallStretchComplianceScale = 0.30f;
 inline constexpr float kVeinWallVolumeComplianceScale = 0.0f;
 // Higher values dissipate rebound velocity faster after a push. They do not
 // change the wall's rest shape, stretch compliance, or controller stop limits.
-inline constexpr float kVeinWallVelocityDamping = 2.0f;
+inline constexpr float kVeinWallVelocityDamping = 8.0f;
 // Bounded overlap while an intact tube yields to tool contact. Existing deep
 // overlap at a cut is handled as recovery rather than trapping the tool.
 inline constexpr float kTubeToolContactAllowance = 0.080f;
