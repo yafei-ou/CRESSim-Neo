@@ -279,6 +279,11 @@ struct GpuParticleDispatchConstants
     std::uint32_t fluidSurfaceTriangleCount          = 0;
     float fluidSurfaceGridCellSize                   = 0.0f;
     Diligent::float4 gravity{0.0f, -9.81f, 0.0f, 0.0f};
+    std::uint32_t reuseFluidNeighborCells = 0u;
+    // 0: ordinary solve, 1: local tet-volume barrier, 2: final fluid separation.
+    std::uint32_t surfaceStabilizationMode = 0u;
+    std::uint32_t clearSoftMotionLimits = 0u;
+    std::uint32_t kinematicBoundaryMode = 0u;
 };
 
 struct GpuSoftRenderDispatchConstants
@@ -567,11 +572,19 @@ struct GpuSoftTetCorrection
     Diligent::float4 correction3{0.0f, 0.0f, 0.0f, 0.0f};
 };
 
+struct GpuFluidSurfaceBodyParams
+{
+    Diligent::float4 collision{}; // enabled, contact reaction, pressure reaction, flags
+    Diligent::float4 interaction{}; // drag rate, adhesion acceleration, range/radius, reserved
+};
+static_assert(sizeof(GpuFluidSurfaceBodyParams) == 32u);
+
 struct GpuSoftBendCorrection
 {
     Diligent::float4 correction0{0.0f, 0.0f, 0.0f, 0.0f};
     Diligent::float4 correction1{0.0f, 0.0f, 0.0f, 0.0f};
     Diligent::float4 correction2{0.0f, 0.0f, 0.0f, 0.0f};
+    Diligent::float4 correction3{0.0f, 0.0f, 0.0f, 0.0f};
 };
 
 struct GpuStrandSegmentCorrection
@@ -814,7 +827,7 @@ static_assert(sizeof(GpuSphericalJoint) == 144u);
 static_assert(sizeof(GpuPhysicsScanConstants) == 16u);
 static_assert(sizeof(GpuPhysicsScanDispatchConstants) == 16u);
 static_assert(sizeof(GpuPhysicsRadixConstants) == 16u);
-static_assert(sizeof(GpuParticleDispatchConstants) == 112u);
+static_assert(sizeof(GpuParticleDispatchConstants) == 128u);
 static_assert(sizeof(GpuDispatchIndirectArgs) == 12u);
 static_assert(sizeof(GpuPaddedDispatchIndirectArgs) == 16u);
 static_assert(sizeof(GpuParticleBroadPhaseEntry) == 32u);
@@ -839,7 +852,7 @@ static_assert(sizeof(GpuSoftBodyChunkRange) == 16u);
 static_assert(sizeof(GpuSoftBodyBoundsChunk) == 16u);
 static_assert(sizeof(GpuSoftEdgeCorrection) == 32u);
 static_assert(sizeof(DeformableBendConstraint) == 32u);
-static_assert(sizeof(GpuSoftBendCorrection) == 48u);
+static_assert(sizeof(GpuSoftBendCorrection) == 64u);
 static_assert(sizeof(StrandSegmentConstraint) == 32u);
 static_assert(sizeof(StrandJointConstraint) == 32u);
 static_assert(sizeof(StrandDistanceConstraint) == 16u);

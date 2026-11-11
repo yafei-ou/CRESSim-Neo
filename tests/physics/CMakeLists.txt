@@ -200,3 +200,12 @@ add_cressim_test(
     SOURCE physics_soft_revision_tracking.cpp
     LIBS cressim_neo_engine
 )
+
+add_cressim_test(SUITE physics NAME cloth SOURCE physics_cloth.cpp
+    LIBS cressim_neo_engine)
+
+add_cressim_test(SUITE physics NAME cloth_bspline SOURCE physics_cloth_bspline.cpp
+    LIBS cressim_neo_engine)
+
+add_cressim_test(SUITE physics NAME minimum_distance SOURCE physics_minimum_distance.cpp
+    LIBS cressim_neo_engine)

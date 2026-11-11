@@ -124,6 +124,7 @@ enum class SoftBodySourceKind : std::uint32_t
     TetMesh           = 1u, ///< Explicit tetrahedral mesh vertex array and index buffer.
     TetGenFiles       = 2u, ///< TetGen `.node` and `.ele` file paths.
     MeshfreeParticles = 3u, ///< Meshfree particle point cloud with k-nearest neighbors.
+    ClothMesh         = 4u, ///< Triangle cloth with XPBD stretch and dihedral bending.
 };
 
 /// @brief Initialization source types for fluid simulations.
@@ -249,6 +250,14 @@ struct SoftBodyRegularGridSource
         staticParticleIndices; ///< Local particle indices fixed in space (infinite mass).
 };
 
+/// Fixed calibration from the original mesh. Retain it through subdivision.
+/// Zero values select the legacy per-constraint compliance behavior.
+struct TetElasticReference
+{
+    float edgeLengthSquaredPerVolume = 0;
+    float volume = 0;
+};
+
 /// @brief Source parameters for generating a soft body from an explicit tetrahedral mesh.
 struct SoftBodyTetMeshSource
 {
@@ -256,6 +265,9 @@ struct SoftBodyTetMeshSource
     std::vector<std::uint32_t>
         tetVertexIndices; ///< 4-tuples of vertex indices defining tetrahedra.
     std::vector<std::uint32_t> staticParticleIndices; ///< Local particle indices fixed in space.
+    /// Optional mass per point; empty uses SoftBodyState::particleMass.
+    std::vector<float> particleMasses;
+    TetElasticReference elasticReference;
 };
 
 /// @brief Source parameters for loading a tetrahedral soft body from TetGen format files.
@@ -280,6 +292,18 @@ struct SoftBodyMeshfreeParticleSource
         12u; ///< Number of nearest neighbors per particle for shape matching.
 };
 
+/// @brief Open triangle surface. Stretch uses SoftBodyState::edgeCompliance.
+/// Bending preserves the signed rest angle across each shared triangle edge.
+/// Use staticParticleIndices for fixed pins or authored rigid-particle attachments
+/// for compliant pins and movable supports.
+struct SoftBodyClothMeshSource
+{
+    std::vector<Diligent::float3> objectSpaceRestPositions;
+    std::vector<Diligent::uint3> triangles;
+    std::vector<std::uint32_t> staticParticleIndices;
+    float bendCompliance = 0.001f;
+};
+
 /// @brief Discriminated union descriptor selecting the geometry source for a soft body.
 struct SoftBodySourceDesc
 {
@@ -287,6 +311,7 @@ struct SoftBodySourceDesc
     SoftBodyRegularGridSource regularGrid; ///< Grid configuration (used when kind == RegularGrid).
     SoftBodyTetMeshSource tetMesh; ///< Explicit mesh configuration (used when kind == TetMesh).
     SoftBodyTetGenSource tetGen;   ///< TetGen file paths (used when kind == TetGenFiles).
+    SoftBodyClothMeshSource clothMesh; ///< Open triangle cloth (used when kind == ClothMesh).
     SoftBodyMeshfreeParticleSource
         meshfreeParticles; ///< Meshfree configuration (used when kind == MeshfreeParticles).
 };
@@ -331,7 +356,7 @@ struct StrandMaterialDesc
 struct FluidMaterialDesc
 {
     ParticleContactMaterialDesc contact{}; ///< Contact interaction properties against solids.
-    float viscosity      = 0.01f;          ///< Dynamic kinematic viscosity coefficient.
+    float viscosity      = 0.01f; ///< Kinematic velocity diffusion, in scene length^2 / second; 0 disables it.
     float cohesion       = 0.0f; ///< Inter-particle cohesion attraction force coefficient.
     float surfaceTension = 0.0f; ///< Surface tension energy coefficient.
     float vorticityConfinement =
@@ -351,7 +376,7 @@ struct FluidMaterialGpu
     float smoothingRadius = 0.4f;           ///< SPH kernel smoothing radius (h).
     float densityConstraintScaleDerived =
         1.0f; ///< Precomputed density constraint normalization scale.
-    float viscosityDerived            = 0.01f / 1000.0f; ///< Derived kinematic viscosity.
+    float viscosityDerived            = 0.01f / 1000.0f; ///< Kinematic viscosity divided by restDensity.
     float cohesionDerived             = 0.0f;            ///< Derived cohesion factor.
     float cohesion1                   = 0.0f;            ///< Derived cohesion term 1.
     float cohesion2                   = 0.0f;            ///< Derived cohesion term 2.
@@ -434,6 +459,7 @@ struct ColliderState
     float restitution            = 0.0f;  ///< Restitution coefficient (bounciness).
     std::uint32_t collisionLayer = 1u;    ///< Bitmask collision layer.
     std::uint32_t collisionMask  = 0xffffffffu; ///< Bitmask collision filter mask.
+    bool softSurfaceCollision = false; ///< Opt-in static/kinematic capsule/sphere contact with soft triangles.
 };
 
 /// @brief State descriptor for an authored 3D deformable tetrahedral or meshfree soft body.
@@ -455,6 +481,10 @@ struct SoftBodyState
         false; ///< Whether particles of this soft body collide with one another.
     bool fluidSurfaceCollisionEnabled =
         false; ///< Experimental fluid-sphere versus deforming boundary-triangle collision.
+    bool fluidSurfaceContactOnly = false; ///< One-way contact without fluid density contributions or soft-body reactions.
+    float fluidSurfaceDrag = 0.0f; ///< Fluid sliding relaxation relative to a soft surface, per second.
+    float fluidSurfaceAdhesion = 0.0f; ///< Soft-surface attraction, relative world units / second squared.
+    float fluidSurfaceAdhesionRange = 0.5f; ///< Attraction reach beyond contact, in fluid radii [0,1].
     float fluidReactionScale =
         0.0f; ///< Fraction [0, 1] of fluid contact correction transferred to this body.
     float fluidPressureReactionScale =
@@ -541,6 +571,10 @@ struct AuthoredParticleDistanceConstraintState
     float restLength = 0.0f;               ///< Target rest distance separation.
     float compliance = 0.0f;               ///< XPBD constraint compliance.
     bool enabled     = true;               ///< Whether constraint is active.
+    bool oneWay      = false;              ///< B drives A; this constraint never moves B.
+    bool minimumDistance = false;          ///< Resist compression below restLength; never pull separated points together.
+    bool normalSeparation = false;         ///< Measure a minimum bound along separationDirection instead of Euclidean distance.
+    Diligent::float3 separationDirection{1,0,0}; ///< World-space A-to-B axis; a coincidence fallback for ordinary minimum distance.
 };
 
 /// @brief Authored distance constraint between anchor points on two rigid bodies.
@@ -659,9 +693,9 @@ struct DeformableDistanceConstraint
     /// Keep authored constraints resident in the GPU edge buffer so enable/disable can be
     /// evaluated by the solver instead of changing the constraint's GPU identity.
     std::uint32_t enabled   = 1u;
-    std::uint32_t reserved0 = 0u; ///< Reserved padding.
-    std::uint32_t reserved1 = 0u; ///< Reserved padding.
-    std::uint32_t reserved2 = 0u; ///< Reserved padding.
+    std::uint32_t oneWay    = 0u; ///< B drives A without receiving a reaction.
+    std::uint32_t minimumDistance = 0u; ///< 0 equality, 1 radial minimum, 2 signed minimum along separationDirection.
+    std::uint32_t separationDirection = 0u; ///< Three biased 10-bit components, used only at coincidence.
 };
 
 /// @brief Alias for deformable distance edge constraint.
@@ -681,7 +715,7 @@ struct DeformableVolumeConstraint
 /// @brief Alias for tetrahedral volume constraint.
 using SoftTet = DeformableVolumeConstraint;
 
-/// @brief Bending angle constraint among a triplet of deformable particles.
+/// @brief Three-point angle, or four-point signed dihedral for triangle cloth.
 struct DeformableBendConstraint
 {
     std::uint32_t particle0 = 0u;   ///< Index of first particle.
@@ -689,7 +723,7 @@ struct DeformableBendConstraint
     std::uint32_t particle2 = 0u;   ///< Index of third particle.
     float restAngle         = 0.0f; ///< Target rest bending angle in radians.
     float compliance        = 0.0f; ///< XPBD bending compliance.
-    std::uint32_t reserved0 = 0u;   ///< Reserved padding.
+    std::uint32_t particle3 = 0xffffffffu; ///< Fourth cloth vertex; invalid for legacy triplets.
     std::uint32_t reserved1 = 0u;   ///< Reserved padding.
     std::uint32_t reserved2 = 0u;   ///< Reserved padding.
 };
@@ -913,6 +947,7 @@ struct RigidBodySoAHost
 /// @brief Structure-of-Arrays (SoA) host memory container holding collider descriptors.
 struct ColliderSoAHost
 {
+    std::vector<std::uint32_t> softSurfaceCollisionFlags;
     std::vector<ColliderId> colliderIds;
     std::vector<common::EntityId> entityIds;
     std::vector<RigidBodyId> ownerRigidBodyIds;
@@ -940,6 +975,7 @@ struct ColliderSoAHost
     void clear()
     {
         colliderIds.clear();
+        softSurfaceCollisionFlags.clear();
         entityIds.clear();
         ownerRigidBodyIds.clear();
         ownerRigidBodyIndices.clear();
@@ -1306,6 +1342,14 @@ struct SoftRenderVertexBinding
     Diligent::float4 weights{1.0f, 0.0f, 0.0f, 0.0f}; ///< Interpolation weights summing to 1.0.
 };
 
+/// Rest edges, rest unit normal, and corner angles for smooth normal transport.
+struct SoftRenderTriangleRestFrame
+{
+    Diligent::float4 edge1Angle0{};
+    Diligent::float4 edge2Angle1{};
+    Diligent::float4 normalArea{};
+};
+
 /// @brief Host container for soft body surface rendering data and barycentric vertex bindings.
 struct SoftRenderDataHost
 {
@@ -1314,6 +1358,7 @@ struct SoftRenderDataHost
     std::vector<SoftRenderVertexTriangleRange> vertexTriangleRanges;
     std::vector<std::uint32_t> vertexTriangleIndices;
     std::vector<Diligent::uint4> triangleParticleIndices;
+    std::vector<SoftRenderTriangleRestFrame> triangleRestFrames;
     std::vector<Diligent::uint2> softBodyParticleRanges;
 
     void clear()
@@ -1323,6 +1368,7 @@ struct SoftRenderDataHost
         vertexTriangleRanges.clear();
         vertexTriangleIndices.clear();
         triangleParticleIndices.clear();
+        triangleRestFrames.clear();
         softBodyParticleRanges.clear();
     }
 };

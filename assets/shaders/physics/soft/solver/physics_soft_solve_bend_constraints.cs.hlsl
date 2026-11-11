@@ -13,6 +13,7 @@ static void StoreZeroCorrection(uint bendIndex)
     bendCorrection.correction0 = float4(0.0, 0.0, 0.0, 0.0);
     bendCorrection.correction1 = float4(0.0, 0.0, 0.0, 0.0);
     bendCorrection.correction2 = float4(0.0, 0.0, 0.0, 0.0);
+    bendCorrection.correction3 = float4(0.0, 0.0, 0.0, 0.0);
     CRESSIM_SB_STORE(g_SoftBendCorrections, bendIndex, bendCorrection);
 }
 
@@ -29,6 +30,56 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     const float4 positionInvMass0 = CRESSIM_SB_LOAD(g_ParticlePositionsInvMass, bend.particle0);
     const float4 positionInvMass1 = CRESSIM_SB_LOAD(g_ParticlePositionsInvMass, bend.particle1);
     const float4 positionInvMass2 = CRESSIM_SB_LOAD(g_ParticlePositionsInvMass, bend.particle2);
+
+    // Cloth: signed angle between the triangles sharing edge (0,1).
+    // Opposite vertices are 2 and 3. atan2 remains well behaved at a flat rest shape.
+    if (bend.particle3 != 0xffffffffu)
+    {
+        const float4 p3 = CRESSIM_SB_LOAD(g_ParticlePositionsInvMass, bend.particle3);
+        const float3 edge = positionInvMass1.xyz - positionInvMass0.xyz;
+        const float3 d2 = positionInvMass2.xyz - positionInvMass0.xyz;
+        const float3 d3 = p3.xyz - positionInvMass0.xyz;
+        const float3 n0 = cross(edge, d2);
+        const float3 n1 = cross(d3, edge);
+        const float edgeSq = dot(edge, edge);
+        const float n0Sq = dot(n0, n0), n1Sq = dot(n1, n1);
+        if (edgeSq <= 1e-12 || n0Sq <= 1e-16 || n1Sq <= 1e-16)
+        {
+            StoreZeroCorrection(bendIndex);
+            return;
+        }
+        const float edgeLength = sqrt(edgeSq);
+        const float3 normal0 = n0 * rsqrt(n0Sq), normal1 = n1 * rsqrt(n1Sq);
+        const float angle = atan2(dot(edge / edgeLength, cross(normal0, normal1)),
+                                  dot(normal0, normal1));
+        float constraint = angle - bend.restAngle;
+        if (constraint > 3.14159265) constraint -= 6.28318531;
+        if (constraint < -3.14159265) constraint += 6.28318531;
+        const float3 g2 = -edgeLength * n0 / n0Sq;
+        const float3 g3 = -edgeLength * n1 / n1Sq;
+        const float t2 = dot(d2, edge) / edgeSq, t3 = dot(d3, edge) / edgeSq;
+        const float3 g0 = (t2 - 1.0) * g2 + (t3 - 1.0) * g3;
+        const float3 g1 = -t2 * g2 - t3 * g3;
+        const float alpha = max(bend.compliance, 0.0) / max(dt * dt, kEpsilon);
+        const float denominator = positionInvMass0.w * dot(g0, g0) +
+            positionInvMass1.w * dot(g1, g1) + positionInvMass2.w * dot(g2, g2) +
+            p3.w * dot(g3, g3) + alpha;
+        if (denominator <= kEpsilon)
+        {
+            StoreZeroCorrection(bendIndex);
+            return;
+        }
+        const float lambda = CRESSIM_SB_LOAD(g_SoftBendLambdas, bendIndex);
+        const float deltaLambda = -(constraint + alpha * lambda) / denominator;
+        CRESSIM_SB_STORE(g_SoftBendLambdas, bendIndex, lambda + deltaLambda);
+        GpuSoftBendCorrection correction;
+        correction.correction0 = float4(positionInvMass0.w * deltaLambda * g0 * kSoftInternalRelaxation, 0.0);
+        correction.correction1 = float4(positionInvMass1.w * deltaLambda * g1 * kSoftInternalRelaxation, 0.0);
+        correction.correction2 = float4(positionInvMass2.w * deltaLambda * g2 * kSoftInternalRelaxation, 0.0);
+        correction.correction3 = float4(p3.w * deltaLambda * g3 * kSoftInternalRelaxation, 0.0);
+        CRESSIM_SB_STORE(g_SoftBendCorrections, bendIndex, correction);
+        return;
+    }
 
     const float w0 = positionInvMass0.w;
     const float w1 = positionInvMass1.w;
@@ -82,5 +133,6 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     bendCorrection.correction0 = float4(w0 * deltaLambda * gradient0 * kSoftInternalRelaxation, 0.0);
     bendCorrection.correction1 = float4(w1 * deltaLambda * gradient1 * kSoftInternalRelaxation, 0.0);
     bendCorrection.correction2 = float4(w2 * deltaLambda * gradient2 * kSoftInternalRelaxation, 0.0);
+    bendCorrection.correction3 = float4(0.0, 0.0, 0.0, 0.0);
     CRESSIM_SB_STORE(g_SoftBendCorrections, bendIndex, bendCorrection);
 }

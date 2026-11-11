@@ -73,6 +73,7 @@ physics::ColliderState makeColliderState(const common::EntityId entityId,
 {
     physics::ColliderState state{};
     state.colliderId     = colliderId;
+    state.softSurfaceCollision = component.softSurfaceCollision;
     state.entityId       = entityId;
     state.shapeType      = component.shapeType;
     state.shapeParams    = component.shapeParams;
@@ -1577,6 +1578,10 @@ bool World::setSoftBody(common::EntityId entityId, const SoftBodyComponent &comp
     state.volumeCompliance     = component.volumeCompliance;
     state.selfCollisionEnabled = component.selfCollisionEnabled;
     state.fluidSurfaceCollisionEnabled = component.fluidSurfaceCollisionEnabled;
+    state.fluidSurfaceContactOnly      = component.fluidSurfaceContactOnly;
+    state.fluidSurfaceDrag = component.fluidSurfaceDrag;
+    state.fluidSurfaceAdhesion = component.fluidSurfaceAdhesion;
+    state.fluidSurfaceAdhesionRange = component.fluidSurfaceAdhesionRange;
     state.fluidReactionScale            = component.fluidReactionScale;
     state.fluidPressureReactionScale    = component.fluidPressureReactionScale;
     state.supportsSuturing     = component.supportsSuturing;
@@ -2554,6 +2559,13 @@ std::optional<SoftBodyComponent> World::tryGetSoftBody(common::EntityId entityId
     component.edgeCompliance       = softBody->edgeCompliance;
     component.volumeCompliance     = softBody->volumeCompliance;
     component.selfCollisionEnabled = softBody->selfCollisionEnabled;
+    component.fluidSurfaceCollisionEnabled = softBody->fluidSurfaceCollisionEnabled;
+    component.fluidSurfaceContactOnly = softBody->fluidSurfaceContactOnly;
+    component.fluidSurfaceDrag = softBody->fluidSurfaceDrag;
+    component.fluidSurfaceAdhesion = softBody->fluidSurfaceAdhesion;
+    component.fluidSurfaceAdhesionRange = softBody->fluidSurfaceAdhesionRange;
+    component.fluidReactionScale = softBody->fluidReactionScale;
+    component.fluidPressureReactionScale = softBody->fluidPressureReactionScale;
     component.supportsSuturing     = softBody->supportsSuturing;
     component.collisionLayer       = softBody->collisionLayer;
     component.collisionMask        = softBody->collisionMask;
@@ -2767,6 +2779,7 @@ std::optional<ColliderComponent> World::tryGetCollider(ColliderHandle handle) co
     }
 
     ColliderComponent out{};
+    out.softSurfaceCollision = c->softSurfaceCollision;
     out.shapeType      = c->shapeType;
     out.shapeParams    = c->shapeParams;
     out.localPosition  = c->localPosition;
@@ -3167,6 +3180,19 @@ void World::Impl::rebuildSoftBodyRenderBindings(const graphics::RenderResourceMa
 
         const bool useNearestParticleSkinning =
             softBody->source.kind == physics::SoftBodySourceKind::MeshfreeParticles;
+        const bool useExplicitParticleIds = !mesh->softBodyParticleIndices.empty();
+        if (!mesh->softBodyTriangleFlags.empty() &&
+            mesh->softBodyTriangleFlags.size()!=mesh->indices.size()/3u)
+        {
+            CRESSIM_LOG_ERROR("Soft-body triangle contact flags must match the triangle count.");
+            continue;
+        }
+        if (useExplicitParticleIds && mesh->softBodyParticleIndices.size()!=mesh->vertices.size())
+        {
+            CRESSIM_LOG_ERROR("Soft-body render binding build failed for entity ",renderable.entityId,
+                             ": explicit point IDs must match the vertex count.");
+            continue;
+        }
         std::unordered_map<QuantizedPointKey, std::uint32_t, QuantizedPointKeyHash>
             restIndexByQuantizedPosition;
         if (!useNearestParticleSkinning)
@@ -3200,7 +3226,17 @@ void World::Impl::rebuildSoftBodyRenderBindings(const graphics::RenderResourceMa
         for (const graphics::MeshResourceDesc::Vertex &vertex : mesh->vertices)
         {
             graphics::GpuSoftBodyVertexBinding binding{};
-            if (useNearestParticleSkinning)
+            if (useExplicitParticleIds)
+            {
+                const auto localIndex=mesh->softBodyParticleIndices[
+                    mSoftBodyVertexBindingsHost.size()-bindingBase];
+                if(localIndex>=restPositionsLocal.size()) {valid=false;break;}
+                const auto delta=vertex.position-restPositionsLocal[localIndex];
+                if(Diligent::dot(delta,delta)>kSoftBodyVertexMatchEpsilon*kSoftBodyVertexMatchEpsilon)
+                {valid=false;break;}
+                binding=makeExactSoftBodyVertexBinding(softBody->particleOffset+localIndex);
+            }
+            else if (useNearestParticleSkinning)
             {
                 binding = makeNearestParticleSkinBinding(vertex.position, restPositionsLocal,
                                                          softBody->particleOffset);
@@ -3226,7 +3262,7 @@ void World::Impl::rebuildSoftBodyRenderBindings(const graphics::RenderResourceMa
             const Diligent::float3 fallbackNormal =
                 transformNormal(softBody->restTransform, vertex.normal);
             softRenderData.fallbackNormals.emplace_back(fallbackNormal.x, fallbackNormal.y,
-                                                        fallbackNormal.z, 0.0f);
+                fallbackNormal.z, mesh->softBodyDeformationNormals ? 1.0f : 0.0f);
             softRenderData.vertexTriangleRanges.push_back({});
         }
 
@@ -3268,7 +3304,25 @@ void World::Impl::rebuildSoftBodyRenderBindings(const graphics::RenderResourceMa
             const std::uint32_t renderTriangleIndex =
                 static_cast<std::uint32_t>(softRenderData.triangleParticleIndices.size());
             softRenderData.triangleParticleIndices.emplace_back(particleIndex0, particleIndex1,
-                                                                particleIndex2, 0u);
+                particleIndex2,mesh->softBodyTriangleFlags.empty() ? 0u:
+                    mesh->softBodyTriangleFlags[triangleIndex/3u]);
+            physics::SoftRenderTriangleRestFrame restFrame{};
+            if (mesh->softBodyDeformationNormals)
+            {
+                const auto p0 = softBody->restPositions[particleIndex0 - softBody->particleOffset];
+                const auto e1 = softBody->restPositions[particleIndex1 - softBody->particleOffset] - p0;
+                const auto e2 = softBody->restPositions[particleIndex2 - softBody->particleOffset] - p0;
+                const auto n = Diligent::cross(e1, e2);
+                const float area = Diligent::length(n);
+                const auto angle = [](Diligent::float3 a, Diligent::float3 b) {
+                    return std::atan2(Diligent::length(Diligent::cross(a, b)), Diligent::dot(a, b));
+                };
+                const auto normal = area > 1e-12f ? n / area : Diligent::float3{};
+                restFrame = {{e1.x, e1.y, e1.z, angle(e1, e2)},
+                             {e2.x, e2.y, e2.z, angle(-e1, e2 - e1)},
+                             {normal.x, normal.y, normal.z, area}};
+            }
+            softRenderData.triangleRestFrames.push_back(restFrame);
             incidentTriangles[i0].push_back(renderTriangleIndex);
             incidentTriangles[i1].push_back(renderTriangleIndex);
             incidentTriangles[i2].push_back(renderTriangleIndex);

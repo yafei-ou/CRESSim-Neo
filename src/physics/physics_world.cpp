@@ -24,6 +24,16 @@ constexpr std::uint32_t kBroadPhaseContributionNone   = 0u;
 constexpr std::uint32_t kBroadPhaseContributionMoving = 1u;
 constexpr std::uint32_t kBroadPhaseContributionStatic = 2u;
 
+std::uint32_t packSeparationDirection(Diligent::float3 direction)
+{
+    const float length=Diligent::length(direction);
+    direction=std::isfinite(length) && length>1e-8f ? direction/length:Diligent::float3{1,0,0};
+    const auto component=[](float value) {
+        return static_cast<std::uint32_t>(std::lround(std::clamp(value,-1.f,1.f)*511.f)+511);
+    };
+    return component(direction.x)|(component(direction.y)<<10u)|(component(direction.z)<<20u);
+}
+
 Diligent::float4 toPositionInvMass(const RigidBodyState &state)
 {
     return Diligent::float4{state.position.x, state.position.y, state.position.z,
@@ -589,7 +599,10 @@ bool equalSoftBodyTetMeshSource(const SoftBodyTetMeshSource &lhs,
 {
     return lhs.objectSpaceRestPositions == rhs.objectSpaceRestPositions &&
            lhs.tetVertexIndices == rhs.tetVertexIndices &&
-           lhs.staticParticleIndices == rhs.staticParticleIndices;
+           lhs.staticParticleIndices == rhs.staticParticleIndices &&
+           lhs.particleMasses == rhs.particleMasses &&
+           lhs.elasticReference.volume == rhs.elasticReference.volume &&
+           lhs.elasticReference.edgeLengthSquaredPerVolume == rhs.elasticReference.edgeLengthSquaredPerVolume;
 }
 
 bool equalSoftBodyTetGenSource(const SoftBodyTetGenSource &lhs,
@@ -623,6 +636,11 @@ bool equalSoftBodySourceDesc(const SoftBodySourceDesc &lhs, const SoftBodySource
         return equalSoftBodyRegularGridSource(lhs.regularGrid, rhs.regularGrid);
     case SoftBodySourceKind::TetMesh:
         return equalSoftBodyTetMeshSource(lhs.tetMesh, rhs.tetMesh);
+    case SoftBodySourceKind::ClothMesh:
+        return lhs.clothMesh.objectSpaceRestPositions == rhs.clothMesh.objectSpaceRestPositions &&
+               lhs.clothMesh.triangles == rhs.clothMesh.triangles &&
+               lhs.clothMesh.staticParticleIndices == rhs.clothMesh.staticParticleIndices &&
+               lhs.clothMesh.bendCompliance == rhs.clothMesh.bendCompliance;
     case SoftBodySourceKind::TetGenFiles:
         return equalSoftBodyTetGenSource(lhs.tetGen, rhs.tetGen);
     case SoftBodySourceKind::MeshfreeParticles:
@@ -630,6 +648,28 @@ bool equalSoftBodySourceDesc(const SoftBodySourceDesc &lhs, const SoftBodySource
     }
 
     return false;
+}
+
+void appendClothBends(const SoftBodyState &body,
+                      const std::vector<std::array<std::uint32_t, 4>> &hinges,
+                      const std::vector<Diligent::float3> &positions,
+                      std::vector<SoftBend> &bends)
+{
+    for (const auto &h : hinges)
+    {
+        const auto edge = positions[h[1]] - positions[h[0]];
+        const auto n0 = Diligent::normalize(Diligent::cross(edge, positions[h[2]] - positions[h[0]]));
+        const auto n1 = Diligent::normalize(Diligent::cross(positions[h[3]] - positions[h[0]], edge));
+        SoftBend bend{};
+        bend.particle0 = body.particleOffset + h[0];
+        bend.particle1 = body.particleOffset + h[1];
+        bend.particle2 = body.particleOffset + h[2];
+        bend.particle3 = body.particleOffset + h[3];
+        bend.restAngle = std::atan2(Diligent::dot(Diligent::normalize(edge), Diligent::cross(n0, n1)),
+                                   Diligent::dot(n0, n1));
+        bend.compliance = body.source.clothMesh.bendCompliance;
+        bends.push_back(bend);
+    }
 }
 
 bool equalFluidSourceDesc(const FluidSourceDesc &lhs, const FluidSourceDesc &rhs) noexcept
@@ -681,6 +721,8 @@ struct PhysicsWorld::Impl
         std::vector<Diligent::float3> restPositions;
         std::vector<std::array<std::uint32_t, 2>> edges;
         std::vector<std::array<std::uint32_t, 4>> tets;
+        std::vector<float> edgeComplianceWeights,tetComplianceWeights;
+        std::vector<std::array<std::uint32_t, 4>> hinges;
         std::vector<Diligent::uint3> boundaryFaces;
         std::vector<std::vector<std::uint32_t>> adjacencyLists;
         std::vector<std::vector<std::uint32_t>> incidentTetLists;
@@ -1339,6 +1381,9 @@ void PhysicsWorld::upsertCollider(const ColliderState &state)
     mImpl->normalizeColliderState(normalizedState);
     normalizedState.entityId         = mImpl->mRigidBodySnapshot[ownerBodyIndex].entityId;
     normalizedState.ownerRigidBodyId = ownerRigidBodyId;
+    if (normalizedState.shapeType == ColliderShapeType::Box ||
+        mImpl->mRigidBodySnapshot[ownerBodyIndex].bodyType == RigidBodyType::Dynamic)
+        normalizedState.softSurfaceCollision = false;
     if (normalizedState.colliderId == kInvalidColliderId)
     {
         normalizedState.colliderId = mImpl->mNextColliderId++;
@@ -3675,6 +3720,7 @@ void PhysicsWorld::Impl::writeColliderSoAAt(ColliderSoAHost &soa, std::uint32_t 
     if (index == soa.size())
     {
         soa.colliderIds.push_back(state.colliderId);
+        soa.softSurfaceCollisionFlags.push_back(state.softSurfaceCollision ? 1u : 0u);
         soa.entityIds.push_back(state.entityId);
         soa.ownerRigidBodyIds.push_back(state.ownerRigidBodyId);
         soa.ownerRigidBodyIndices.push_back(ownerBodyIndex);
@@ -3696,6 +3742,7 @@ void PhysicsWorld::Impl::writeColliderSoAAt(ColliderSoAHost &soa, std::uint32_t 
     soa.ownerRigidBodyIndices[index] = ownerBodyIndex;
     soa.environmentIndices[index]    = ownerEnvironmentIndex;
     soa.shapeTypes[index]            = static_cast<std::uint32_t>(state.shapeType);
+    soa.softSurfaceCollisionFlags[index] = state.softSurfaceCollision ? 1u : 0u;
     soa.shapeParams[index]           = state.shapeParams;
     soa.localPositions[index]        = toColliderLocalPosition(state);
     soa.localOrientations[index]     = toColliderLocalOrientation(state);
@@ -3810,6 +3857,12 @@ void PhysicsWorld::Impl::normalizeSoftBodyState(SoftBodyState &state) noexcept
     state.particleRadius   = std::max(state.particleRadius, 1.0e-4f);
     state.edgeCompliance   = std::max(state.edgeCompliance, 0.0f);
     state.volumeCompliance = std::max(state.volumeCompliance, 0.0f);
+    state.fluidSurfaceDrag = std::isfinite(state.fluidSurfaceDrag)
+        ? std::max(state.fluidSurfaceDrag, 0.0f) : 0.0f;
+    state.fluidSurfaceAdhesion = std::isfinite(state.fluidSurfaceAdhesion)
+        ? std::max(state.fluidSurfaceAdhesion, 0.0f) : 0.0f;
+    state.fluidSurfaceAdhesionRange = std::isfinite(state.fluidSurfaceAdhesionRange)
+        ? std::clamp(state.fluidSurfaceAdhesionRange, 0.0f, 1.0f) : 0.0f;
     state.fluidReactionScale = std::clamp(state.fluidReactionScale, 0.0f, 1.0f);
     state.fluidPressureReactionScale =
         std::clamp(state.fluidPressureReactionScale, 0.0f, 10.0f);
@@ -3926,6 +3979,10 @@ PhysicsWorld::Impl::SoftBodyChangeKind PhysicsWorld::Impl::classifySoftBodyChang
         previousState.restTransform != candidate.restTransform ||
         previousState.supportsSuturing != candidate.supportsSuturing ||
         previousState.fluidSurfaceCollisionEnabled != candidate.fluidSurfaceCollisionEnabled ||
+        previousState.fluidSurfaceContactOnly != candidate.fluidSurfaceContactOnly ||
+        previousState.fluidSurfaceDrag != candidate.fluidSurfaceDrag ||
+        previousState.fluidSurfaceAdhesion != candidate.fluidSurfaceAdhesion ||
+        previousState.fluidSurfaceAdhesionRange != candidate.fluidSurfaceAdhesionRange ||
         previousState.fluidReactionScale != candidate.fluidReactionScale ||
         previousState.fluidPressureReactionScale != candidate.fluidPressureReactionScale)
     {
@@ -4055,6 +4112,10 @@ void PhysicsWorld::Impl::applySoftBodyRuntimeProperties(
     softBody.volumeCompliance                    = normalizedState.volumeCompliance;
     softBody.selfCollisionEnabled         = normalizedState.selfCollisionEnabled;
     softBody.fluidSurfaceCollisionEnabled = normalizedState.fluidSurfaceCollisionEnabled;
+    softBody.fluidSurfaceContactOnly      = normalizedState.fluidSurfaceContactOnly;
+    softBody.fluidSurfaceDrag = normalizedState.fluidSurfaceDrag;
+    softBody.fluidSurfaceAdhesion = normalizedState.fluidSurfaceAdhesion;
+    softBody.fluidSurfaceAdhesionRange = normalizedState.fluidSurfaceAdhesionRange;
     softBody.fluidReactionScale            = normalizedState.fluidReactionScale;
     softBody.fluidPressureReactionScale    = normalizedState.fluidPressureReactionScale;
     softBody.supportsSuturing              = normalizedState.supportsSuturing;
@@ -4068,8 +4129,13 @@ void PhysicsWorld::Impl::applySoftBodyRuntimeProperties(
         particleBegin + softBody.particleCount, static_cast<std::uint32_t>(mParticles.size()));
     for (std::uint32_t particleIndex = particleBegin; particleIndex < particleEnd; ++particleIndex)
     {
+        const auto localIndex=particleIndex-particleBegin;
+        const auto &masses=softBody.source.tetMesh.particleMasses;
+        const float mass=softBody.source.kind==SoftBodySourceKind::TetMesh && !masses.empty()
+            ? masses[localIndex] : softBody.particleMass;
+        const auto &fixed=mSoftBodyDerivedCaches[index].staticParticleIndices;
         mParticles.positionsInvMass[particleIndex].w =
-            softBody.particleMass > 0.0f ? 1.0f / softBody.particleMass : 0.0f;
+            std::find(fixed.begin(),fixed.end(),localIndex)!=fixed.end() ? 0.f : 1.0f/mass;
         mParticles.radii[particleIndex]                   = softBody.particleRadius;
         mParticles.environmentIndices[particleIndex]      = softBody.environmentIndex;
         mParticles.collisionLayers[particleIndex]         = softBody.collisionLayer;
@@ -4083,7 +4149,9 @@ void PhysicsWorld::Impl::applySoftBodyRuntimeProperties(
         edgeBegin + softBody.edgeCount, static_cast<std::uint32_t>(mSoftEdges.size()));
     for (std::uint32_t edgeIndex = edgeBegin; edgeIndex < edgeEnd; ++edgeIndex)
     {
-        mSoftEdges[edgeIndex].compliance = softBody.edgeCompliance;
+        const auto &weights=mSoftBodyDerivedCaches[index].edgeComplianceWeights;
+        const auto local=edgeIndex-edgeBegin;
+        mSoftEdges[edgeIndex].compliance = softBody.edgeCompliance*(local<weights.size() ? weights[local]:1.f);
     }
 
     const std::uint32_t tetBegin = softBody.tetOffset;
@@ -4091,7 +4159,9 @@ void PhysicsWorld::Impl::applySoftBodyRuntimeProperties(
         tetBegin + softBody.tetCount, static_cast<std::uint32_t>(mSoftTets.size()));
     for (std::uint32_t tetIndex = tetBegin; tetIndex < tetEnd; ++tetIndex)
     {
-        mSoftTets[tetIndex].compliance = softBody.volumeCompliance;
+        const auto &weights=mSoftBodyDerivedCaches[index].tetComplianceWeights;
+        const auto local=tetIndex-tetBegin;
+        mSoftTets[tetIndex].compliance = softBody.volumeCompliance*(local<weights.size() ? weights[local]:1.f);
     }
 
     recomputeParticleGridCellSize();
@@ -4273,6 +4343,7 @@ void PhysicsWorld::Impl::removeColliderAtIndex(std::uint32_t index) noexcept
         mColliders.localPositions[index]        = mColliders.localPositions[last];
         mColliders.localOrientations[index]     = mColliders.localOrientations[last];
         mColliders.enabledFlags[index]          = mColliders.enabledFlags[last];
+        mColliders.softSurfaceCollisionFlags[index] = mColliders.softSurfaceCollisionFlags[last];
         mColliders.frictionRestitution[index]   = mColliders.frictionRestitution[last];
         mColliders.collisionLayers[index]       = mColliders.collisionLayers[last];
         mColliders.collisionMasks[index]        = mColliders.collisionMasks[last];
@@ -4291,6 +4362,7 @@ void PhysicsWorld::Impl::removeColliderAtIndex(std::uint32_t index) noexcept
     mColliders.localPositions.pop_back();
     mColliders.localOrientations.pop_back();
     mColliders.enabledFlags.pop_back();
+    mColliders.softSurfaceCollisionFlags.pop_back();
     mColliders.frictionRestitution.pop_back();
     mColliders.collisionLayers.pop_back();
     mColliders.collisionMasks.pop_back();
@@ -4843,9 +4915,12 @@ void PhysicsWorld::Impl::rebuildSoftParticleLayout() noexcept
              ++localParticleIndex)
         {
             const Diligent::float3 &position = topology.restPositions[localParticleIndex];
+            const auto &masses=softBody.source.tetMesh.particleMasses;
+            const float localInverseMass=softBody.source.kind==SoftBodySourceKind::TetMesh && !masses.empty()
+                ? 1.f/masses[localParticleIndex] : inverseMass;
             const float particleInvMass =
                 staticParticles.find(localParticleIndex) != staticParticles.end() ? 0.0f
-                                                                                  : inverseMass;
+                                                                                  : localInverseMass;
 
             mParticles.positionsInvMass.push_back(
                 Diligent::float4{position.x, position.y, position.z, particleInvMass});
@@ -4900,9 +4975,12 @@ void PhysicsWorld::Impl::rebuildSoftParticleLayout() noexcept
             edge.particleA  = globalA;
             edge.particleB  = globalB;
             edge.restLength = std::sqrt(Diligent::dot(delta, delta));
-            edge.compliance = softBody.edgeCompliance;
+            const auto local=mSoftEdges.size()-softBody.edgeOffset;
+            edge.compliance = softBody.edgeCompliance*(local<topology.edgeComplianceWeights.size() ? topology.edgeComplianceWeights[local]:1.f);
             mSoftEdges.push_back(edge);
         }
+
+        appendClothBends(softBody, topology.hinges, topology.restPositions, mSoftBends);
 
         for (const auto &tetDesc : topology.tets)
         {
@@ -4917,7 +4995,8 @@ void PhysicsWorld::Impl::rebuildSoftParticleLayout() noexcept
                 softBody.particleOffset + tetDesc[2], softBody.particleOffset + tetDesc[3]};
             tet.restVolume =
                 std::abs(Diligent::dot(Diligent::cross(p1 - p0, p2 - p0), p3 - p0)) / 6.0f;
-            tet.compliance = softBody.volumeCompliance;
+            const auto local=mSoftTets.size()-softBody.tetOffset;
+            tet.compliance = softBody.volumeCompliance*(local<topology.tetComplianceWeights.size() ? topology.tetComplianceWeights[local]:1.f);
             mSoftTets.push_back(tet);
         }
 
@@ -5341,6 +5420,9 @@ void PhysicsWorld::Impl::rebuildSoftParticleLayout() noexcept
         resolved.restLength = constraint.restLength;
         resolved.compliance = constraint.compliance;
         resolved.enabled    = constraint.enabled ? 1u : 0u;
+        resolved.oneWay     = constraint.oneWay ? 1u : 0u;
+        resolved.minimumDistance = constraint.minimumDistance ? (constraint.normalSeparation ? 2u:1u):0u;
+        resolved.separationDirection = packSeparationDirection(constraint.separationDirection);
         mSoftEdges.push_back(resolved);
     }
 
@@ -5609,9 +5691,12 @@ void PhysicsWorld::Impl::rebuildSoftConstraintData() noexcept
             edge.particleA  = globalA;
             edge.particleB  = globalB;
             edge.restLength = std::sqrt(Diligent::dot(delta, delta));
-            edge.compliance = softBody.edgeCompliance;
+            const auto local=mSoftEdges.size()-softBody.edgeOffset;
+            edge.compliance = softBody.edgeCompliance*(local<topology.edgeComplianceWeights.size() ? topology.edgeComplianceWeights[local]:1.f);
             mSoftEdges.push_back(edge);
         }
+
+        appendClothBends(softBody, topology.hinges, topology.restPositions, mSoftBends);
 
         for (const auto &tetDesc : topology.tets)
         {
@@ -5626,7 +5711,8 @@ void PhysicsWorld::Impl::rebuildSoftConstraintData() noexcept
                 softBody.particleOffset + tetDesc[2], softBody.particleOffset + tetDesc[3]};
             tet.restVolume =
                 std::abs(Diligent::dot(Diligent::cross(p1 - p0, p2 - p0), p3 - p0)) / 6.0f;
-            tet.compliance = softBody.volumeCompliance;
+            const auto local=mSoftTets.size()-softBody.tetOffset;
+            tet.compliance = softBody.volumeCompliance*(local<topology.tetComplianceWeights.size() ? topology.tetComplianceWeights[local]:1.f);
             mSoftTets.push_back(tet);
         }
 
@@ -5771,6 +5857,9 @@ void PhysicsWorld::Impl::rebuildSoftConstraintData() noexcept
         resolved.restLength = constraint.restLength;
         resolved.compliance = constraint.compliance;
         resolved.enabled    = constraint.enabled ? 1u : 0u;
+        resolved.oneWay     = constraint.oneWay ? 1u : 0u;
+        resolved.minimumDistance = constraint.minimumDistance ? (constraint.normalSeparation ? 2u:1u):0u;
+        resolved.separationDirection = packSeparationDirection(constraint.separationDirection);
         mSoftEdges.push_back(resolved);
     }
 
@@ -6708,6 +6797,9 @@ bool PhysicsWorld::Impl::prepareSoftBodyStateForInsert(const SoftBodyState &cand
     derivedCache.restPositions         = std::move(resolvedTopology.restPositions);
     derivedCache.edges                 = std::move(resolvedTopology.edges);
     derivedCache.tets                  = std::move(resolvedTopology.tets);
+    derivedCache.edgeComplianceWeights = std::move(resolvedTopology.edgeComplianceWeights);
+    derivedCache.tetComplianceWeights  = std::move(resolvedTopology.tetComplianceWeights);
+    derivedCache.hinges                = std::move(resolvedTopology.hinges);
     derivedCache.boundaryFaces         = std::move(resolvedTopology.boundaryFaces);
     derivedCache.adjacencyLists        = std::move(resolvedTopology.adjacencyLists);
     derivedCache.staticParticleIndices = std::move(resolvedTopology.staticParticleIndices);

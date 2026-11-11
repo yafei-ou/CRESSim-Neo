@@ -125,6 +125,17 @@ struct MeshResourceDesc
     std::string debugName;              ///< Human-readable debug name.
     std::vector<Vertex> vertices;       ///< Interleaved vertex attribute list.
     std::vector<std::uint32_t> indices; ///< Triangle index buffer (3 indices per face).
+    /// Optional exact local simulation-point IDs, one per vertex. Needed when
+    /// a cut creates distinct material points at the same rest position.
+    std::vector<std::uint32_t> softBodyParticleIndices;
+    /// Transport the authored smooth normals with surface deformation instead
+    /// of replacing them with averages of the current triangle normals.
+    bool softBodyDeformationNormals = false;
+    static constexpr std::uint32_t kSoftBodyCutFace = 1u;
+    static constexpr std::uint32_t kSoftBodyCutRim = 2u;
+    /// Optional per-triangle contact flags. A cut face retains the material
+    /// side of its oriented boundary, even before its two copies separate.
+    std::vector<std::uint32_t> softBodyTriangleFlags;
 };
 
 /// @brief Physical surface material description including PBR textures and parameters.

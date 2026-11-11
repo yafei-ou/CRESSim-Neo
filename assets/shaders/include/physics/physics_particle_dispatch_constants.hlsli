@@ -28,6 +28,10 @@ cbuffer PhysicsParticleDispatchConstantsBuffer
     uint fluidSurfaceTriangleCount;
     float fluidSurfaceGridCellSize;
     float4 gravity;
+    uint reuseFluidNeighborCells;
+    uint surfaceStabilizationMode;
+    uint clearSoftMotionLimits;
+    uint kinematicBoundaryMode;
 };
 
 #endif // CRESSIM_NEO_PHYSICS_PARTICLE_DISPATCH_CONSTANTS_HLSLI

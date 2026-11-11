@@ -160,9 +160,10 @@ struct ColliderComponent
     float restitution    = 0.0f;  ///< Coefficient of restitution (bounciness).
     std::uint32_t collisionLayer = 1u;          ///< Bitmask collision layer.
     std::uint32_t collisionMask  = 0xffffffffu; ///< Bitmask collision filtering mask.
+    bool softSurfaceCollision = false; ///< Capsule/sphere versus complete soft triangles (static/kinematic tools).
 };
 
-/// @brief Soft body component supporting tetrahedral and meshfree particle sources.
+/// @brief Soft body component supporting tetrahedral, triangle cloth and meshfree sources.
 struct SoftBodyComponent
 {
     physics::SoftBodySourceDesc source{};     ///< Source mesh file or tetrahedral asset descriptor.
@@ -175,6 +176,10 @@ struct SoftBodyComponent
     bool selfCollisionEnabled    = false;       ///< Enable internal self-collision handling.
     bool fluidSurfaceCollisionEnabled =
         false; ///< Experimental fluid-sphere versus deforming surface-triangle collision.
+    bool fluidSurfaceContactOnly = false; ///< One-way contact without fluid density contributions or soft-body reactions.
+    float fluidSurfaceDrag = 0.0f; ///< Fluid sliding relaxation relative to a soft surface, per second.
+    float fluidSurfaceAdhesion = 0.0f; ///< Soft-surface attraction, relative world units / second squared.
+    float fluidSurfaceAdhesionRange = 0.5f; ///< Attraction reach beyond contact, in fluid radii [0,1].
     float fluidReactionScale =
         0.0f; ///< Fraction [0, 1] of fluid contact correction transferred to the soft body.
     float fluidPressureReactionScale =

@@ -37,9 +37,13 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         {
             totalCorrection += correction.correction1.xyz;
         }
-        else
+        else if (ref.slot == 2u)
         {
             totalCorrection += correction.correction2.xyz;
+        }
+        else
+        {
+            totalCorrection += correction.correction3.xyz;
         }
     }
 

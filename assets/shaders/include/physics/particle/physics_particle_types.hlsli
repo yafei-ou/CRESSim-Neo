@@ -114,9 +114,9 @@ struct GpuSoftEdge
     float restLength;
     float compliance;
     uint enabled;
-    uint reserved0;
-    uint reserved1;
-    uint reserved2;
+    uint oneWay;
+    uint minimumDistance;
+    uint separationDirection;
 };
 
 struct GpuSoftTet
@@ -135,7 +135,7 @@ struct GpuSoftBend
     uint particle2;
     float restAngle;
     float compliance;
-    uint reserved0;
+    uint particle3;
     uint reserved1;
     uint reserved2;
 };
@@ -215,6 +215,7 @@ struct GpuSoftBendCorrection
     float4 correction0;
     float4 correction1;
     float4 correction2;
+    float4 correction3;
 };
 
 struct GpuStrandSegment

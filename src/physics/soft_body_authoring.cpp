@@ -1,4 +1,6 @@
 #include "physics/soft_body_authoring.h"
+#include "physics/tet_elasticity.h"
+#include "physics/tet_geometry.h"
 #include "common/math_utils_runtime.h"
 
 #include <algorithm>
@@ -17,7 +19,6 @@ namespace
 
 constexpr float kMinExtent     = 1.0e-4f;
 constexpr float kMinSpacing    = 1.0e-4f;
-constexpr float kMinRestVolume = 1.0e-8f;
 
 std::uint32_t flattenGridIndex(std::uint32_t x, std::uint32_t y, std::uint32_t z,
                                const Diligent::uint3 &resolution)
@@ -251,6 +252,26 @@ bool resolveSoftBodyTopology(const SoftBodyState &state, const TetMeshData *tetG
         staticParticleIndices = &state.source.regularGrid.staticParticleIndices;
         break;
     case SoftBodySourceKind::TetMesh:
+        {
+            const auto r=state.source.tetMesh.elasticReference;
+            if(!((r.volume==0 && r.edgeLengthSquaredPerVolume==0) ||
+                 (std::isfinite(r.volume) && r.volume>0 &&
+                  std::isfinite(r.edgeLengthSquaredPerVolume) && r.edgeLengthSquaredPerVolume>0)))
+            {
+                errorMessage="Tet elastic reference must be disabled or finite and positive";
+                return false;
+            }
+        }
+        if (!state.source.tetMesh.particleMasses.empty())
+        {
+            const auto &masses=state.source.tetMesh.particleMasses;
+            if (masses.size()!=state.source.tetMesh.objectSpaceRestPositions.size() ||
+                std::any_of(masses.begin(),masses.end(),[](float mass){return !std::isfinite(mass) || mass<=0;}))
+            {
+                errorMessage="Tet mesh point masses must be positive and match the point count";
+                return false;
+            }
+        }
         sourceMesh.objectSpaceRestPositions = state.source.tetMesh.objectSpaceRestPositions;
         sourceMesh.tetVertexIndices         = state.source.tetMesh.tetVertexIndices;
         staticParticleIndices               = &state.source.tetMesh.staticParticleIndices;
@@ -265,6 +286,10 @@ bool resolveSoftBodyTopology(const SoftBodyState &state, const TetMeshData *tetG
         sourceMesh.tetVertexIndices         = tetGenCache->tetVertexIndices;
         staticParticleIndices               = &state.source.tetGen.staticParticleIndices;
         break;
+    case SoftBodySourceKind::ClothMesh:
+        sourceMesh.objectSpaceRestPositions = state.source.clothMesh.objectSpaceRestPositions;
+        staticParticleIndices = &state.source.clothMesh.staticParticleIndices;
+        break;
     case SoftBodySourceKind::MeshfreeParticles:
         sourceMesh.objectSpaceRestPositions = state.source.meshfreeParticles.particleRestPositions;
         staticParticleIndices               = &state.source.meshfreeParticles.staticParticleIndices;
@@ -277,7 +302,8 @@ bool resolveSoftBodyTopology(const SoftBodyState &state, const TetMeshData *tetG
         return false;
     }
     const bool meshfreeSource = state.source.kind == SoftBodySourceKind::MeshfreeParticles;
-    if (!meshfreeSource && sourceMesh.tetVertexIndices.empty())
+    const bool clothSource = state.source.kind == SoftBodySourceKind::ClothMesh;
+    if (!meshfreeSource && !clothSource && sourceMesh.tetVertexIndices.empty())
     {
         errorMessage = "Soft body source does not contain any tetrahedra.";
         return false;
@@ -298,6 +324,82 @@ bool resolveSoftBodyTopology(const SoftBodyState &state, const TetMeshData *tetG
     const std::uint32_t particleCount =
         static_cast<std::uint32_t>(outTopology.restPositions.size());
     outTopology.adjacencyLists.resize(particleCount);
+
+    if (clothSource)
+    {
+        const auto &cloth = state.source.clothMesh;
+        if (cloth.triangles.empty() || !std::isfinite(cloth.bendCompliance) ||
+            cloth.bendCompliance < 0.0f)
+        {
+            errorMessage = "Cloth requires triangles and finite nonnegative bend compliance.";
+            return false;
+        }
+        for (const auto &p : outTopology.restPositions)
+        {
+            if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
+            {
+                errorMessage = "Cloth contains a nonfinite rest position.";
+                return false;
+            }
+        }
+        struct ClothEdge
+        {
+            std::uint32_t a, b, opposite, count;
+        };
+        std::unordered_map<std::uint64_t, ClothEdge> edgeMap;
+        std::set<std::array<std::uint32_t, 3>> faces;
+        for (const auto &face : cloth.triangles)
+        {
+            std::array<std::uint32_t, 3> ids{face.x, face.y, face.z};
+            auto sorted = ids;
+            std::sort(sorted.begin(), sorted.end());
+            if (sorted[2] >= particleCount || sorted[0] == sorted[1] ||
+                sorted[1] == sorted[2] || !faces.insert(sorted).second)
+            {
+                errorMessage = "Cloth has invalid or duplicate triangle indices.";
+                return false;
+            }
+            const auto normal = Diligent::cross(outTopology.restPositions[face.y] -
+                                                   outTopology.restPositions[face.x],
+                                               outTopology.restPositions[face.z] -
+                                                   outTopology.restPositions[face.x]);
+            const float areaSquared = Diligent::dot(normal, normal);
+            if (!std::isfinite(areaSquared) || areaSquared <= 1e-16f)
+            {
+                errorMessage = "Cloth contains a degenerate or nonfinite triangle.";
+                return false;
+            }
+            outTopology.boundaryFaces.push_back(face);
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                const auto a = ids[i], b = ids[(i + 1) % 3], c = ids[(i + 2) % 3];
+                auto inserted = edgeMap.emplace(sortedEdgeKey(a, b), ClothEdge{a, b, c, 1u});
+                if (inserted.second)
+                {
+                    outTopology.edges.push_back({a, b});
+                    outTopology.adjacencyLists[a].push_back(b);
+                    outTopology.adjacencyLists[b].push_back(a);
+                }
+                else
+                {
+                    auto &edge = inserted.first->second;
+                    if (edge.count != 1u || edge.a != b || edge.b != a)
+                    {
+                        errorMessage = "Cloth edges require at most two consistently wound triangles.";
+                        return false;
+                    }
+                    ++edge.count;
+                    outTopology.hinges.push_back({edge.a, edge.b, edge.opposite, c});
+                }
+            }
+        }
+        // Preserve the sorted adjacency invariant used by particle-neighbor queries.
+        for (auto &neighbors : outTopology.adjacencyLists)
+            std::sort(neighbors.begin(), neighbors.end());
+        outTopology.staticParticleIndices = normalizedStaticParticleIndices(
+            *staticParticleIndices, particleCount, errorMessage);
+        return errorMessage.empty();
+    }
 
     if (meshfreeSource)
     {
@@ -326,7 +428,7 @@ bool resolveSoftBodyTopology(const SoftBodyState &state, const TetMeshData *tetG
     outTopology.tets.reserve(sourceMesh.tetVertexIndices.size() / 4u);
     for (std::size_t tetBase = 0u; tetBase < sourceMesh.tetVertexIndices.size(); tetBase += 4u)
     {
-        const std::array<std::uint32_t, 4> tet = {
+        std::array<std::uint32_t, 4> tet = {
             sourceMesh.tetVertexIndices[tetBase + 0u],
             sourceMesh.tetVertexIndices[tetBase + 1u],
             sourceMesh.tetVertexIndices[tetBase + 2u],
@@ -352,15 +454,19 @@ bool resolveSoftBodyTopology(const SoftBodyState &state, const TetMeshData *tetG
             return false;
         }
 
-        const float restVolume = std::abs(
+        const float signedRestVolume =
             signedTetVolume(outTopology.restPositions[tet[0]], outTopology.restPositions[tet[1]],
-                            outTopology.restPositions[tet[2]], outTopology.restPositions[tet[3]]));
-        if (restVolume <= kMinRestVolume)
+                            outTopology.restPositions[tet[2]], outTopology.restPositions[tet[3]]);
+        if (!usableTetRestShape(outTopology.restPositions[tet[0]],outTopology.restPositions[tet[1]],
+                                outTopology.restPositions[tet[2]],outTopology.restPositions[tet[3]]))
         {
             errorMessage = "Soft body source contains a degenerate tetrahedron.";
             return false;
         }
 
+        // Canonical positive winding: runtime signed volume must distinguish
+        // an inverted element, while accepting either input mesh convention.
+        if (signedRestVolume < 0) std::swap(tet[1], tet[2]);
         outTopology.tets.push_back(tet);
 
         const std::array<Diligent::uint3, 4> tetFaces = {{
@@ -428,6 +534,12 @@ bool resolveSoftBodyTopology(const SoftBodyState &state, const TetMeshData *tetG
         }
     }
 
+    if(state.source.kind==SoftBodySourceKind::TetMesh)
+    {
+        const auto weights=makeTetElasticWeights(state.source.tetMesh.objectSpaceRestPositions,
+            outTopology.edges,outTopology.tets,state.source.tetMesh.elasticReference);
+        outTopology.edgeComplianceWeights=weights.edges;outTopology.tetComplianceWeights=weights.volumes;
+    }
     return true;
 }
 

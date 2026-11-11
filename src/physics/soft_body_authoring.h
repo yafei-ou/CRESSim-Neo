@@ -16,6 +16,9 @@ struct ResolvedSoftBodyTopology
     std::vector<Diligent::float3> restPositions;
     std::vector<std::array<std::uint32_t, 2>> edges;
     std::vector<std::array<std::uint32_t, 4>> tets;
+    std::vector<float> edgeComplianceWeights,tetComplianceWeights;
+    // Shared edge endpoints followed by the opposite vertex of each triangle.
+    std::vector<std::array<std::uint32_t, 4>> hinges;
     std::vector<Diligent::uint3> boundaryFaces;
     std::vector<std::vector<std::uint32_t>> adjacencyLists;
     std::vector<std::uint32_t> staticParticleIndices;
