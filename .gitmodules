@@ -10,3 +10,6 @@
 [submodule "extern/glfw"]
 	path = extern/glfw
 	url = https://github.com/glfw/glfw.git
+[submodule "extern/dvrk_description"]
+	path = extern/dvrk_description
+	url = https://github.com/zixingjiang/dvrk_description.git

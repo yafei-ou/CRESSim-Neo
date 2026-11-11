@@ -1,0 +1,531 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="cressim_psm_scissors">
+  <material name="DaVinciWhite">
+    <color rgba="1.0 1.0 1.0 1" />
+  </material>
+  <material name="DaVinciLightGray">
+    <color rgba="0.89804 0.91765 0.92941 1" />
+  </material>
+  <material name="DaVinciMedGray">
+    <color rgba="0.64706 0.61961 0.58824 1" />
+  </material>
+  <material name="DaVinciDarkGray">
+    <color rgba="0.25098 0.25098 0.25098 1" />
+  </material>
+  <material name="DaVinciRed">
+    <color rgba="0.500 0.400 0.400 1" />
+  </material>
+  <material name="DaVinciGreen">
+    <color rgba="0.400 0.500 0.400 1" />
+  </material>
+  <material name="DaVinciBlue">
+    <color rgba="0.400 0.400 0.500 1" />
+  </material>
+  <material name="DaVinciBlack">
+    <color rgba="0.400 0.400 0.400 1" />
+  </material>
+  <material name="DaVinciOrange">
+    <color rgba="1 0.55686 0.058824 1" />
+  </material>
+  <material name="DaVinciMetallic">
+    <color rgba="0.79608 0.82353 0.93725 1" />
+  </material>
+  <material name="DaVinciYellow">
+    <color rgba="0.64706 0.51765 0 1" />
+  </material>
+  <material name="DaVinciLightBlue">
+    <color rgba="0.31640625 0.6875 0.86328125 1" />
+  </material>
+  <material name="DaVinciWhite">
+    <color rgba="1.0 1.0 1.0 1" />
+  </material>
+  <material name="DaVinciLightGray">
+    <color rgba="0.89804 0.91765 0.92941 1" />
+  </material>
+  <material name="DaVinciMedGray">
+    <color rgba="0.64706 0.61961 0.58824 1" />
+  </material>
+  <material name="DaVinciDarkGray">
+    <color rgba="0.25098 0.25098 0.25098 1" />
+  </material>
+  <material name="DaVinciRed">
+    <color rgba="0.500 0.400 0.400 1" />
+  </material>
+  <material name="DaVinciGreen">
+    <color rgba="0.400 0.500 0.400 1" />
+  </material>
+  <material name="DaVinciBlue">
+    <color rgba="0.400 0.400 0.500 1" />
+  </material>
+  <material name="DaVinciBlack">
+    <color rgba="0.400 0.400 0.400 1" />
+  </material>
+  <material name="DaVinciOrange">
+    <color rgba="1 0.55686 0.058824 1" />
+  </material>
+  <material name="DaVinciMetallic">
+    <color rgba="0.79608 0.82353 0.93725 1" />
+  </material>
+  <material name="DaVinciYellow">
+    <color rgba="0.64706 0.51765 0 1" />
+  </material>
+  <material name="DaVinciLightBlue">
+    <color rgba="0.31640625 0.6875 0.86328125 1" />
+  </material>
+  <material name="DaVinciWhite">
+    <color rgba="1.0 1.0 1.0 1" />
+  </material>
+  <material name="DaVinciLightGray">
+    <color rgba="0.89804 0.91765 0.92941 1" />
+  </material>
+  <material name="DaVinciMedGray">
+    <color rgba="0.64706 0.61961 0.58824 1" />
+  </material>
+  <material name="DaVinciDarkGray">
+    <color rgba="0.25098 0.25098 0.25098 1" />
+  </material>
+  <material name="DaVinciRed">
+    <color rgba="0.500 0.400 0.400 1" />
+  </material>
+  <material name="DaVinciGreen">
+    <color rgba="0.400 0.500 0.400 1" />
+  </material>
+  <material name="DaVinciBlue">
+    <color rgba="0.400 0.400 0.500 1" />
+  </material>
+  <material name="DaVinciBlack">
+    <color rgba="0.400 0.400 0.400 1" />
+  </material>
+  <material name="DaVinciOrange">
+    <color rgba="1 0.55686 0.058824 1" />
+  </material>
+  <material name="DaVinciMetallic">
+    <color rgba="0.79608 0.82353 0.93725 1" />
+  </material>
+  <material name="DaVinciYellow">
+    <color rgba="0.64706 0.51765 0 1" />
+  </material>
+  <material name="DaVinciLightBlue">
+    <color rgba="0.31640625 0.6875 0.86328125 1" />
+  </material>
+  <link name="world" />
+  <link name="base_link">
+    <visual>
+      <origin rpy="0 0 -1.5707963267948966" xyz="0 0 0.15240000188350677" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/base.stl" />
+      </geometry>
+      <material name="DaVinciLightGray" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 -1.5707963267948966" xyz="0 0 0.15240000188350677" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/base.stl" />
+      </geometry>
+    </collision>
+    <inertial>
+      <origin rpy="0 0 -1.5707963267948966" xyz="0 -0.17016 0.06679300188" />
+      <mass value="2.0161" />
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+  </link>
+  <link name="roll_link">
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/roll.stl" />
+      </geometry>
+      <material name="DaVinciLightGray" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/roll.stl" />
+      </geometry>
+    </collision>
+    <inertial>
+      <origin rpy="0 0 0" xyz="-0.038769 0 0.041596" />
+      <mass value="1.4705" />
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+  </link>
+  <link name="pitch_parallel_back_link">
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/pitch_parallel_back.stl" />
+      </geometry>
+      <material name="DaVinciDarkGray" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/pitch_parallel_back.stl" />
+      </geometry>
+    </collision>
+    <inertial>
+      <origin rpy="0 0 0" xyz="-0.011651 -0.036241 0" />
+      <mass value="0.98494" />
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+  </link>
+  <link name="pitch_parallel_front_link">
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/pitch_parallel_front.stl" />
+      </geometry>
+      <material name="DaVinciDarkGray" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/pitch_parallel_front.stl" />
+      </geometry>
+    </collision>
+    <inertial>
+      <origin rpy="0 0 0" xyz="0.096269 0 0.047551" />
+      <mass value="0.074425" />
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+  </link>
+  <link name="pitch_parallel_bottom_link">
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/pitch_parallel_bottom.stl" />
+      </geometry>
+      <material name="DaVinciDarkGray" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/pitch_parallel_bottom.stl" />
+      </geometry>
+    </collision>
+    <inertial>
+      <origin rpy="0 0 0" xyz="0.25683 -0.010348 0" />
+      <mass value="0.44569" />
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+  </link>
+  <link name="pitch_parallel_top_link">
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/pitch_parallel_top.stl" />
+      </geometry>
+      <material name="DaVinciDarkGray" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/pitch_parallel_top.stl" />
+      </geometry>
+    </collision>
+    <inertial>
+      <origin rpy="0 0 0" xyz="0.31246 -0.00056566 0" />
+      <mass value="0.17841" />
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+  </link>
+  <link name="pitch_parallel_end_link">
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/pitch_parallel_end.stl" />
+      </geometry>
+      <material name="DaVinciDarkGray" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/pitch_parallel_end.stl" />
+      </geometry>
+    </collision>
+    <inertial>
+      <origin rpy="0 0 0" xyz="-0.0019293 -0.13613 0" />
+      <mass value="2.091" />
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+  </link>
+  <link name="tool_mount_link">
+    <visual>
+      <origin rpy="0 0 1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/insertion.stl" />
+      </geometry>
+      <material name="DaVinciOrange" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/psm/insertion.stl" />
+      </geometry>
+    </collision>
+    <inertial>
+      <origin rpy="0 0 0" xyz="0.0040563 -0.00010934 0.0098616" />
+      <mass value="0.22491" />
+      <inertia ixx="0" ixy="0" ixz="0" iyy="0" iyz="0" izz="0" />
+    </inertial>
+  </link>
+  <joint name="base_joint" type="fixed">
+    <parent link="world" />
+    <child link="base_link" />
+    <origin rpy="0 0 0" xyz="0 0 0" />
+  </joint>
+  <joint name="roll_joint" type="revolute">
+    <origin rpy="1.5707963267948966 -1.5707963267948966 -1.5707963267948966" xyz="0 0 0.15240000188350677" />
+    <parent link="base_link" />
+    <child link="roll_link" />
+    <axis xyz="0 0 1" />
+    <limit effort="1000" lower="-1.5707963267948966" upper="1.5707963267948966" velocity="10" />
+  </joint>
+  <joint name="pitch_joint" type="revolute">
+    <origin rpy="-1.5707963267948966 -0.29073 0" xyz="0 0 0.0296" />
+    <parent link="roll_link" />
+    <child link="pitch_parallel_back_link" />
+    <axis xyz="0 0 1" />
+    <limit effort="1000" lower="-0.93556" upper="0.94249" velocity="10" />
+  </joint>
+  <joint name="pitch_front_mimic_joint" type="revolute">
+    <origin rpy="-1.5707963267948966 -0.29073 0" xyz="0 0 -0.0664" />
+    <parent link="roll_link" />
+    <child link="pitch_parallel_front_link" />
+    <axis xyz="0 0 1" />
+    <mimic joint="pitch_joint" multiplier="1" />
+    <limit effort="1000" lower="-0.93556" upper="0.94249" velocity="10" />
+  </joint>
+  <joint name="pitch_bottom_mimic_joint" type="revolute">
+    <origin rpy="0 0 1.8615" xyz="0.15 0 0" />
+    <parent link="pitch_parallel_back_link" />
+    <child link="pitch_parallel_bottom_link" />
+    <axis xyz="0 0 1" />
+    <limit effort="1000" lower="-0.94249" upper="0.93556" velocity="10" />
+    <mimic joint="pitch_joint" multiplier="-1" />
+  </joint>
+  <joint name="pitch_top_mimic_joint" type="revolute">
+    <origin rpy="0 0 1.8615" xyz="0.18366 0.014121 0" />
+    <parent link="pitch_parallel_back_link" />
+    <child link="pitch_parallel_top_link" />
+    <axis xyz="0 0 1" />
+    <limit effort="1000" lower="-0.94249" upper="0.93556" velocity="10" />
+    <mimic joint="pitch_joint" multiplier="-1" />
+  </joint>
+  <joint name="pitch_end_mimic_joint" type="revolute">
+    <origin rpy="0 0 0" xyz="0.516 0 0" />
+    <parent link="pitch_parallel_bottom_link" />
+    <child link="pitch_parallel_end_link" />
+    <axis xyz="0 0 1" />
+    <limit effort="1000" lower="-0.93556" upper="0.94249" velocity="10" />
+    <mimic joint="pitch_joint" multiplier="1" />
+  </joint>
+  <joint name="insertion_joint" type="prismatic">
+    <origin rpy="1.5708 1.5708 3.1416" xyz="0.043 -0.28809 0" />
+    <parent link="pitch_parallel_end_link" />
+    <child link="tool_mount_link" />
+    <axis xyz="0 0 1" />
+    <limit effort="1000" lower="0" upper="0.24" velocity="1" />
+  </joint>
+  <link name="RCM_link" />
+  <joint name="RCM_joint" type="fixed">
+    <parent link="base_link" />
+    <child link="RCM_link" />
+    <origin rpy="0 0 0" xyz="0.4864 0 0.15240000188350677" />
+  </joint>
+  <link name="tool_base_link">
+    <visual>
+      <origin rpy="0 0 1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/tool/base.stl" />
+      </geometry>
+      <material name="DaVinciLightGray" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/tool/base.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="tool_shaft_link">
+    <visual>
+      <origin rpy="0 0 1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/tool/shaft_8mm.stl" />
+      </geometry>
+      <material name="DaVinciDarkGray" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/tool/shaft_8mm.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="tool_base_joint" type="fixed">
+    <parent link="tool_mount_link" />
+    <child link="tool_base_link" />
+    <origin rpy="0 0 0" xyz="0 0 0" />
+  </joint>
+  <joint name="tool_shaft_joint" type="fixed">
+    <parent link="tool_base_link" />
+    <child link="tool_shaft_link" />
+    <origin rpy="0 0 0" xyz="0 0 0.0396" />
+  </joint>
+  <link name="tool_wrist_mount_link" />
+  <joint name="tool_wrist_mount_joint" type="fixed">
+    <parent link="tool_shaft_link" />
+    <child link="tool_wrist_mount_link" />
+    <origin rpy="0 0 0" xyz="0 0 0.3675" />
+  </joint>
+  <link name="tool_wrist_roll_link">
+    <visual>
+      <origin rpy="0 0 -1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/si/tool/wrist_8mm/roll.stl" />
+      </geometry>
+      <material name="DaVinciMetallic" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 -1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/si/tool/wrist_8mm/roll.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="tool_wrist_pitch_shaft_link">
+    <visual>
+      <origin rpy="0 0 -1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/si/tool/wrist_8mm/pitch_shaft.stl" />
+      </geometry>
+      <material name="DaVinciMetallic" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 -1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/si/tool/wrist_8mm/pitch_shaft.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="tool_wrist_pitch_link">
+    <visual>
+      <origin rpy="-1.5707963267948966 0 -1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/si/tool/wrist_8mm/pitch.stl" />
+      </geometry>
+      <material name="DaVinciMetallic" />
+    </visual>
+    <collision>
+      <origin rpy="-1.5707963267948966 0 -1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/si/tool/wrist_8mm/pitch.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="tool_wrist_yaw_link">
+    <visual>
+      <origin rpy="0 1.5707963267948966 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/si/tool/wrist_8mm/yaw.stl" />
+      </geometry>
+      <material name="DaVinciMetallic" />
+    </visual>
+    <collision>
+      <origin rpy="0 1.5707963267948966 0" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/si/tool/wrist_8mm/yaw.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="tool_roll_joint" type="revolute">
+    <parent link="tool_wrist_mount_link" />
+    <child link="tool_wrist_roll_link" />
+    <origin rpy="0 0 0" xyz="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit effort="5" lower="-3.141592653589793" upper="3.141592653589793" velocity="1" />
+  </joint>
+  <joint name="tool_pitch_shaft_joint" type="fixed">
+    <parent link="tool_wrist_roll_link" />
+    <child link="tool_wrist_pitch_shaft_link" />
+    <origin rpy="0 0 0" xyz="0 0 0.009" />
+  </joint>
+  <joint name="tool_pitch_joint" type="revolute">
+    <parent link="tool_wrist_pitch_shaft_link" />
+    <child link="tool_wrist_pitch_link" />
+    <origin rpy="0 -1.5707963267948966 0" xyz="0 0 0" />
+    <axis xyz="0 0 1" />
+    <limit effort="5" lower="-1.5707963267948966" upper="1.5707963267948966" velocity="1" />
+  </joint>
+  <joint name="tool_yaw_joint" type="revolute">
+    <parent link="tool_wrist_pitch_link" />
+    <child link="tool_wrist_yaw_link" />
+    <origin rpy="-1.5707963267948966 0 0" xyz="0.0086973 0 0" />
+    <axis xyz="0 0 1" />
+    <limit effort="5" lower="-1.5707963267948966" upper="1.5707963267948966" velocity="1" />
+  </joint>
+  <link name="tool_gripper_mount_link" />
+  <joint name="tool_gripper_mount_joint" type="fixed">
+    <origin rpy="0 0 0" xyz="0 0 0" />
+    <parent link="tool_wrist_yaw_link" />
+    <child link="tool_gripper_mount_link" />
+  </joint>
+  <link name="tool_gripper_root_link" />
+  <link name="tool_gripper1_link">
+    <visual>
+      <origin rpy="0 0 -1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/tool/gripper_rts_5mm.stl" />
+      </geometry>
+      <material name="DaVinciMetallic" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 -1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/tool/gripper_rts_5mm.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="tool_gripper2_link">
+    <visual>
+      <origin rpy="0 0 -1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/tool/gripper_rts_5mm.stl" />
+      </geometry>
+      <material name="DaVinciMetallic" />
+    </visual>
+    <collision>
+      <origin rpy="0 0 -1.5707963267948966" xyz="0 0 0" />
+      <geometry>
+        <mesh filename="package://dvrk_description/meshes/classic/tool/gripper_rts_5mm.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="tool_gripper_root_joint" type="fixed">
+    <origin rpy="0 0 1.5707963267948966" xyz="0 0 0" />
+    <parent link="tool_gripper_mount_link" />
+    <child link="tool_gripper_root_link" />
+  </joint>
+  <joint name="tool_jaw_joint" type="revolute">
+    <origin rpy="0 0 0" xyz="0 0 0" />
+    <parent link="tool_gripper_root_link" />
+    <child link="tool_gripper1_link" />
+    <axis xyz="0 0 1" />
+    <limit effort="1000" lower="0" upper="1" velocity="10" />
+  </joint>
+  <joint name="tool_jaw_mimic_joint" type="revolute">
+    <origin rpy="0 3.141592653589793 0" xyz="0 0 0" />
+    <parent link="tool_gripper_root_link" />
+    <child link="tool_gripper2_link" />
+    <axis xyz="0 0 1" />
+    <mimic joint="tool_jaw_joint" multiplier="1" />
+    <limit effort="1000" lower="0" upper="1" velocity="10" />
+  </joint>
+  <link name="tool_ee_link" />
+  <joint name="tool_ee_joint" type="fixed">
+    <parent link="tool_gripper_root_link" />
+    <child link="tool_ee_link" />
+    <origin rpy="1.5707963267948966 3.141592653589793 0" xyz="0.005 0 0" />
+  </joint>
+</robot>

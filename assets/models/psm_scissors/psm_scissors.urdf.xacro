@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<robot name="cressim_psm_scissors" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:include filename="$(find dvrk_description)/urdf/include/classic/psm.macro.xacro"/>
+  <xacro:include filename="$(find dvrk_description)/urdf/include/si/tool.macro.xacro"/>
+  <link name="world"/>
+  <!-- Hybrid simulation tool: Classic arm with matching 8 mm shaft, Si Large
+       Needle Driver compact wrist/support, original Round Tip Scissors blades.
+       This is an assembled test model, not a manufacturer instrument model. -->
+  <xacro:psm_arm_classic prefix="" show_RCM="false" parent_link="world"/>
+  <xacro:tool_shaft_classic prefix="" diameter="8mm" parent_link="tool_mount_link"/>
+  <xacro:tool_wrist_8mm_si prefix="" parent_link="tool_wrist_mount_link"/>
+  <!-- RTS blades point down local -Y; the LND mount points down local +X.
+       Rotate the complete blade assembly around its hinge axis to align them. -->
+  <xacro:tool_gripper_rts_5mm_classic prefix="" parent_link="tool_gripper_mount_link"
+                                      rpy="0 0 ${pi/2}"/>
+</robot>

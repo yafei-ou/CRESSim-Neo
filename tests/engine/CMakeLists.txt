@@ -228,5 +228,32 @@ add_cressim_test(
     LIBS cressim_neo_engine
 )
 
-add_cressim_test(SUITE engine NAME viewer_fixed_step_clock
-    SOURCE viewer_fixed_step_clock.cpp LIBS cressim_neo_engine)
+add_cressim_test(
+    SUITE engine
+    NAME viewer_fixed_step_clock
+    SOURCE viewer_fixed_step_clock.cpp
+    LIBS cressim_neo_engine
+)
+
+add_cressim_test(
+    SUITE engine
+    NAME psm_tool_control
+    SOURCE psm_tool_control.cpp
+    LIBS cressim_neo_engine
+)
+
+# Optional model checkout; the pure control test above needs no external meshes.
+if(EXISTS "${PROJECT_SOURCE_DIR}/extern/dvrk_description/meshes/classic/tool/shaft_8mm.stl")
+    add_cressim_test(
+        SUITE engine
+        NAME psm_tool_contact
+        SOURCE psm_tool_contact.cpp
+        LIBS cressim_neo_engine
+    )
+    add_cressim_test(
+        SUITE engine
+        NAME psm_tool_motion_guard
+        SOURCE psm_tool_motion_guard.cpp
+        LIBS cressim_neo_engine
+    )
+endif()

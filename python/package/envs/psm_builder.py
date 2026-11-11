@@ -1637,6 +1637,16 @@ def author_psm_scene(
     return _PsmAuthor(world, resources, config).author()
 
 
+def author_psm_scissors(world, resources, repo_root: Path, **options):
+    """Load the new dVRK scissors joint tree without changing legacy dynamic PSMs.
+
+    Returns DvrkPsmScissors with named-joint positioning and a tool-tip pose.
+    This initial adapter authors visuals, not contact shapes or cutting behavior.
+    """
+    from .dvrk_psm_builder import DvrkPsmScissors
+    return DvrkPsmScissors(world, resources, repo_root, **options)
+
+
 def set_psm_joint_targets(
     world: neo.World,
     build_result: PsmBuildResult,
@@ -1732,6 +1742,7 @@ __all__ = [
     "PsmBuildResult",
     "PsmRobotInstance",
     "author_psm_scene",
+    "author_psm_scissors",
     "get_psm_default_runtime_config",
     "set_psm_joint_targets",
 ]

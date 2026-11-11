@@ -29,6 +29,9 @@ set(CRESSIM_NEO_PYTHON_ENVS_PACKAGE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/package/envs/target_center_env.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/package/envs/ultrasound_scan_env.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/package/envs/psm_builder.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/package/envs/dvrk_psm_builder.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/package/envs/psm_scissors_control.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/package/envs/urdf_kinematics.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/package/envs/psm_env.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/package/envs/tissue_retract_env.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/package/envs/blood_suction_env.py")

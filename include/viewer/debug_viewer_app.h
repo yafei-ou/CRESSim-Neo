@@ -5,6 +5,7 @@
 #include "common/id.h"
 #include "engine/runtime.h"
 #include "viewer/export.h"
+#include "viewer/tool_gamepad.h"
 
 #include <cstdint>
 #include <functional>
@@ -172,6 +173,13 @@ public:
     /// @param key Keyboard key code to query.
     /// @return True only on the first frame for which the key is held down.
     bool consumeKeyPress(int key);
+
+    /// @brief Whether a GLFW key is held in the focused viewer window.
+    /// Returns false in headless mode, without focus, or for an invalid key.
+    bool isKeyHeld(int key) const;
+
+    /// First mapped gamepad, neutral/disconnected when the window is unfocused.
+    ToolGamepadState toolGamepadState() const;
 
     /// @brief Requests the application main loop to terminate after the current frame.
     void requestExit();

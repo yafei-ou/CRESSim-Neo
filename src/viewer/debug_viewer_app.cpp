@@ -1393,6 +1393,40 @@ private:
     }
 
 public:
+    bool isKeyHeld(int key) const
+    {
+        if (!mDesc.windowEnabled || mWindow == nullptr || key < GLFW_KEY_SPACE ||
+            key > GLFW_KEY_LAST || glfwGetWindowAttrib(mWindow, GLFW_FOCUSED) != GLFW_TRUE)
+        {
+            return false;
+        }
+        return glfwGetKey(mWindow, key) == GLFW_PRESS;
+    }
+
+    ToolGamepadState toolGamepadState() const
+    {
+        ToolGamepadState result{};
+        if (!mDesc.windowEnabled || !mWindow || glfwGetWindowAttrib(mWindow, GLFW_FOCUSED) != GLFW_TRUE)
+            return result;
+        for (int id = GLFW_JOYSTICK_1; id <= GLFW_JOYSTICK_LAST; ++id)
+        {
+            GLFWgamepadstate state{};
+            if (!glfwGetGamepadState(id, &state)) continue;
+            result.connected = true; result.device = id;
+            result.leftX = state.axes[GLFW_GAMEPAD_AXIS_LEFT_X];
+            result.leftY = state.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
+            result.rightX = state.axes[GLFW_GAMEPAD_AXIS_RIGHT_X];
+            result.rightY = state.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y];
+            result.leftTrigger = (state.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER]+1.f)*.5f;
+            result.rightTrigger = (state.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER]+1.f)*.5f;
+            result.close = state.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] == GLFW_PRESS;
+            result.open = state.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] == GLFW_PRESS;
+            result.precision = state.buttons[GLFW_GAMEPAD_BUTTON_A] == GLFW_PRESS;
+            return result;
+        }
+        return result;
+    }
+
     bool consumeKeyPress(int key)
     {
         if (!mDesc.windowEnabled || mWindow == nullptr || key < 0)
@@ -1569,6 +1603,16 @@ bool DebugViewerApp::run(engine::Runtime &runtime, DebugViewerCameraBinding came
 bool DebugViewerApp::consumeKeyPress(int key)
 {
     return mImpl->consumeKeyPress(key);
+}
+
+bool DebugViewerApp::isKeyHeld(int key) const
+{
+    return mImpl->isKeyHeld(key);
+}
+
+ToolGamepadState DebugViewerApp::toolGamepadState() const
+{
+    return mImpl->toolGamepadState();
 }
 
 void DebugViewerApp::requestExit()

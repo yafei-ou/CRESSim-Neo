@@ -268,3 +268,10 @@ if(CRESSIM_NEO_ENABLE_EXPERIMENTAL_CUDA_PHYSICS)
     add_test(NAME test_physics_cuda_surface_drag
         COMMAND test_physics_fluid_soft_surface_drag --experimental-cuda)
 endif()
+
+add_cressim_test(SUITE physics NAME tool_surface SOURCE physics_tool_surface.cpp
+    LIBS cressim_neo_engine)
+
+if(CRESSIM_NEO_ENABLE_EXPERIMENTAL_CUDA_PHYSICS)
+    add_test(NAME test_engine_cuda_tool_contact COMMAND test_engine_psm_tool_contact --experimental-cuda)
+endif()

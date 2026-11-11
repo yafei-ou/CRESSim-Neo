@@ -206,6 +206,7 @@ using cressim::neo::physics::SoftBodyMaterialDesc;
 using cressim::neo::physics::SoftBodyMeshfreeParticleSource;
 using cressim::neo::physics::SoftBodyRegularGridSource;
 using cressim::neo::physics::SoftBodySourceDesc;
+using cressim::neo::physics::SoftBodyClothMeshSource;
 using cressim::neo::physics::SoftBodySourceKind;
 using cressim::neo::physics::SoftBodyTetGenSource;
 using cressim::neo::physics::SoftBodyTetMeshSource;
@@ -1080,7 +1081,9 @@ PYBIND11_MODULE(_cressim_neo, m)
         .value("TetGenFiles", SoftBodySourceKind::TetGenFiles,
                "Load rest positions and tetrahedra from TetGen node and element files.")
         .value("MeshfreeParticles", SoftBodySourceKind::MeshfreeParticles,
-               "Use supplied particles and construct a k-nearest-neighbour graph.");
+               "Use supplied particles and construct a k-nearest-neighbour graph.")
+        .value("ClothMesh", SoftBodySourceKind::ClothMesh,
+               "Triangle cloth with XPBD stretch and dihedral bending.");
 
     py::enum_<FluidSourceKind>(m, "FluidSourceKind",
                                "Selects which member of a fluid source description is used.")
@@ -1474,6 +1477,9 @@ PYBIND11_MODULE(_cressim_neo, m)
         .def_readwrite(
             "use_fixed_timestep", &DebugViewerAppDesc::useFixedTimestep,
             "Whether viewer ticks use ``fixed_delta_seconds`` instead of wall-clock time.")
+        .def_readwrite("accumulate_fixed_physics_steps",
+                       &DebugViewerAppDesc::accumulateFixedPhysicsSteps,
+                       "Advance physics in fixed-size steps while tracking elapsed real time.")
         .def_readwrite("step_simulation", &DebugViewerAppDesc::stepSimulation,
                        "Whether each viewer tick advances simulation physics and sensors.")
         .def_readwrite("max_frames", &DebugViewerAppDesc::maxFrames,
@@ -1558,6 +1564,13 @@ PYBIND11_MODULE(_cressim_neo, m)
             "Callable invoked after each viewer tick as ``callback(frame_context, runtime)``; set "
             "to ``None`` to clear it.");
 
+    py::class_<cressim::neo::viewer::ToolGamepadFilter>(m, "ToolGamepadFilter")
+        .def(py::init<>())
+        .def("read", [](cressim::neo::viewer::ToolGamepadFilter &filter, DebugViewerApp &viewer) {
+            const auto motion = filter.update(viewer.toolGamepadState());
+            return py::make_tuple(motion.x, motion.y, motion.z, motion.pitch, motion.yaw, motion.jaw, motion.speedScale);
+        }, "Xbox tool input: x,y,z,pitch,yaw,jaw,speed. Neutral required after reconnect/focus loss.");
+
     py::class_<DebugViewerApp>(m, "DebugViewerApp", "Interactive debug viewer application.")
         .def(py::init<>(), "Constructs a debug viewer application.")
         .def(
@@ -1590,6 +1603,8 @@ PYBIND11_MODULE(_cressim_neo, m)
             "a nonzero max_frames. Returns False for setup, resource, or video-capture failures; "
             "in-frame upload/physics failures only skip that simulation work.",
             py::arg("runtime"), py::arg("binding"), py::arg("callbacks") = py::none())
+        .def("is_key_held", &DebugViewerApp::isKeyHeld, py::arg("key"),
+             "True while a GLFW key is held in the focused viewer; false in headless mode.")
         .def("request_exit", &DebugViewerApp::requestExit,
              "Requests that the active viewer loop exit.")
         .def("shutdown", &DebugViewerApp::shutdown,
@@ -1645,7 +1660,9 @@ PYBIND11_MODULE(_cressim_neo, m)
         .def_readwrite(
             "vertices", &MeshResourceDesc::vertices,
             "Mesh vertices. Registration normalizes normals and generates or repairs tangents.")
-        .def_readwrite("indices", &MeshResourceDesc::indices, "Triangle index buffer.");
+        .def_readwrite("indices", &MeshResourceDesc::indices, "Triangle index buffer.")
+        .def_readwrite("soft_body_particle_indices", &MeshResourceDesc::softBodyParticleIndices,
+                       "Optional exact local simulation-point ID per vertex, for cut surfaces.");
 
     py::class_<MaterialPipelineDesc>(m, "MaterialPipelineDesc",
                                      "Describes the shader program and features of a material.")
@@ -1839,6 +1856,10 @@ PYBIND11_MODULE(_cressim_neo, m)
         m, "EnvironmentFluidDesc",
         "Configures fluid surface filtering and compositing for an environment.")
         .def(py::init<>(), "Initializes the default fluid rendering configuration.")
+        .def_readwrite("use_narrow_range_filter", &EnvironmentFluidDesc::useNarrowRangeFilter,
+                       "Use horizontal/vertical narrow-range fluid surface smoothing.")
+        .def_readwrite("narrow_range_clamp_ratio", &EnvironmentFluidDesc::narrowRangeClampRatio,
+                       "Limit farther depth contributions relative to the filter depth threshold.")
         .def_readwrite("smoothness", &EnvironmentFluidDesc::smoothness,
                        "Fluid surface smoothness passed to the composite shader.")
         .def_readwrite("specular", &EnvironmentFluidDesc::specular,
@@ -1855,6 +1876,8 @@ PYBIND11_MODULE(_cressim_neo, m)
         .def_readwrite(
             "filter_depth_threshold", &EnvironmentFluidDesc::filterDepthThreshold,
             "Depth threshold for fluid depth filtering; values at or below 1e-4 use 1e-4.")
+        .def_readwrite("surface_overlap", &EnvironmentFluidDesc::surfaceOverlap,
+                       "Visual-only overlap along clustered fluid surface axes; clamped to [1, 1.5].")
         .def_readwrite("enable_background_refraction",
                        &EnvironmentFluidDesc::enableBackgroundRefraction,
                        "Whether fluid compositing refracts the background color.")
@@ -1897,7 +1920,9 @@ PYBIND11_MODULE(_cressim_neo, m)
             "tet_vertex_indices", &SoftBodyTetMeshSource::tetVertexIndices,
             "Flat tetrahedron index buffer; each group of four indices defines one tetrahedron.")
         .def_readwrite("static_particle_indices", &SoftBodyTetMeshSource::staticParticleIndices,
-                       "Particle indices to make static.");
+                       "Particle indices to make static.")
+        .def_readwrite("particle_masses", &SoftBodyTetMeshSource::particleMasses,
+                       "Optional positive mass per point; empty uses the body particle mass.");
 
     py::class_<SoftBodyTetGenSource>(m, "SoftBodyTetGenSource",
                                      "TetGen-file source data for a soft body.")
@@ -1928,6 +1953,13 @@ PYBIND11_MODULE(_cressim_neo, m)
         .def_readwrite("neighbour_count", &SoftBodyMeshfreeParticleSource::neighbourCount,
                        "Number of nearest neighbours used to build the particle graph.");
 
+    py::class_<SoftBodyClothMeshSource>(m, "SoftBodyClothMeshSource")
+        .def(py::init<>())
+        .def_readwrite("object_space_rest_positions", &SoftBodyClothMeshSource::objectSpaceRestPositions)
+        .def_readwrite("triangles", &SoftBodyClothMeshSource::triangles)
+        .def_readwrite("static_particle_indices", &SoftBodyClothMeshSource::staticParticleIndices)
+        .def_readwrite("bend_compliance", &SoftBodyClothMeshSource::bendCompliance);
+
     py::class_<SoftBodySourceDesc>(m, "SoftBodySourceDesc",
                                    "Selects and stores source data for a soft body.")
         .def(py::init<>(), "Initializes a regular-grid soft-body source.")
@@ -1937,6 +1969,8 @@ PYBIND11_MODULE(_cressim_neo, m)
                        "Source data used when kind is RegularGrid.")
         .def_readwrite("tet_mesh", &SoftBodySourceDesc::tetMesh,
                        "Source data used when kind is TetMesh.")
+        .def_readwrite("cloth_mesh", &SoftBodySourceDesc::clothMesh,
+                       "Source data used when kind is ClothMesh.")
         .def_readwrite("tet_gen", &SoftBodySourceDesc::tetGen,
                        "Source data used when kind is TetGenFiles.")
         .def_readwrite("meshfree_particles", &SoftBodySourceDesc::meshfreeParticles,
@@ -2038,6 +2072,14 @@ PYBIND11_MODULE(_cressim_neo, m)
         .def_readwrite("fluid_surface_collision_enabled",
                        &SoftBodyComponent::fluidSurfaceCollisionEnabled,
                        "Enable fluid collision against deforming surface triangles.")
+        .def_readwrite("fluid_surface_drag", &SoftBodyComponent::fluidSurfaceDrag,
+                       "Fluid sliding relaxation relative to a soft surface, per second; zero disables.")
+        .def_readwrite("fluid_surface_adhesion", &SoftBodyComponent::fluidSurfaceAdhesion,
+                       "Soft-surface wetting attraction in relative world units per second squared.")
+        .def_readwrite("fluid_surface_adhesion_range", &SoftBodyComponent::fluidSurfaceAdhesionRange,
+                       "Wetting reach beyond contact in fluid radii, clamped to [0,1].")
+        .def_readwrite("fluid_surface_contact_only", &SoftBodyComponent::fluidSurfaceContactOnly,
+                       "One-way fluid triangle collision without fluid density contributions or soft-body reactions.")
         .def_readwrite("fluid_reaction_scale", &SoftBodyComponent::fluidReactionScale,
                        "Fraction of overlap correction transferred to the soft body.")
         .def_readwrite("fluid_pressure_reaction_scale",
@@ -2244,6 +2286,8 @@ PYBIND11_MODULE(_cressim_neo, m)
         .def_readwrite("local_rotation", &ColliderComponent::localRotation,
                        "Local offset rotation relative to transform.")
         .def_readwrite("enabled", &ColliderComponent::enabled, "Active collision state.")
+        .def_readwrite("soft_surface_collision", &ColliderComponent::softSurfaceCollision,
+                       "Use full soft-body triangles for static/kinematic sphere or capsule contact.")
         .def_readwrite("friction", &ColliderComponent::friction, "Dynamic friction coefficient.")
         .def_readwrite("static_friction", &ColliderComponent::staticFriction,
                        "Static friction coefficient (-1 to reuse dynamic friction).")
@@ -2478,7 +2522,15 @@ PYBIND11_MODULE(_cressim_neo, m)
         .def_readwrite("compliance", &AuthoredParticleDistanceConstraintState::compliance,
                        "Non-negative constraint compliance.")
         .def_readwrite("enabled", &AuthoredParticleDistanceConstraintState::enabled,
-                       "Whether the solver enables this constraint.");
+                       "Whether the solver enables this constraint.")
+        .def_readwrite("one_way", &AuthoredParticleDistanceConstraintState::oneWay,
+                       "Particle B drives particle A without receiving a reaction.")
+        .def_readwrite("minimum_distance", &AuthoredParticleDistanceConstraintState::minimumDistance,
+                       "Resist compression below rest_length without pulling separated particles together.")
+        .def_readwrite("normal_separation", &AuthoredParticleDistanceConstraintState::normalSeparation,
+                       "Measure the minimum along the world-space separation_direction; tangential sliding stays free.")
+        .def_readwrite("separation_direction", &AuthoredParticleDistanceConstraintState::separationDirection,
+                       "World-space A-to-B axis; used as a coincidence fallback for radial minimum distance.");
 
     py::class_<AuthoredParticleSequenceState>(m, "AuthoredParticleSequenceState",
                                               "Ordered authored particle references.")
